@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { fetchEvents, fetchRequests } from '../api/api';
+import { fetchEvents } from '../api/api';
 import '../styles/home.css';
 import { formatTime12Hour, formatTimeRange, getDateRange } from '../utils/dateTime';
 
@@ -57,22 +57,11 @@ export default function HomePage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    // Fetch ALL requests for the public calendar view (so all users' bookings appear)
-    const allRequestsFetch = fetchRequests();
-
-    Promise.all([fetchEvents(), allRequestsFetch])
-      .then(([eventsData, allRequestsData]) => {
+    fetchEvents()
+      .then((eventsData) => {
         setBookingCountsByDate(eventsData.bookingCountsByDate || {});
         setDailyBookingLimit(Number(eventsData.dailyBookingLimit) || 2);
-        const requests = allRequestsData.requests || [];
-
-        // Map request_code -> request object for fast status lookup
-        const requestMap = {};
-        requests.forEach((req) => {
-          if (req.id) {
-            requestMap[req.id] = req;
-          }
-        });
+        const requestMap = eventsData.calendarBookingsByCode || {};
 
         const allEvents = {};
 
@@ -104,17 +93,17 @@ export default function HomePage() {
         });
 
         // 2. Merge in all visible booking requests into the calendar (public view)
-        requests.forEach((req) => {
+        Object.entries(requestMap).forEach(([requestId, req]) => {
           if (req.event && req.event.date && isVisibleCalendarRequest(req.status)) {
             const startDate = normalizeDate(req.event.date);
             const endDate = normalizeDate(req.event.endDate) || startDate;
             getDateRange(startDate, endDate).forEach((dateKey) => {
               if (!allEvents[dateKey]) allEvents[dateKey] = [];
 
-              const exists = allEvents[dateKey].some((e) => e.bookingId === req.id);
+              const exists = allEvents[dateKey].some((e) => e.bookingId === requestId);
               if (!exists) {
                 allEvents[dateKey].push({
-                  bookingId: req.id,
+                  bookingId: requestId,
                   title: req.event.title || 'Event',
                   time:
                     req.event.timeStart && req.event.timeEnd

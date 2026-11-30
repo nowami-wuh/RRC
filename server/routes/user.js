@@ -1,7 +1,7 @@
 import express from 'express';
 import { randomInt } from 'node:crypto';
 import { execute, query } from '../db.js';
-import { isUserOnline } from '../authMiddleware.js';
+import { getOnlineUsers, isUserOnline } from '../authMiddleware.js';
 import { sendAdminEmailChangeVerificationEmail } from '../mailer.js';
 import { hashPassword, verifyPassword } from '../passwords.js';
 
@@ -64,6 +64,22 @@ router.get('/presence', (req, res) => {
     return res.status(403).json({ error: 'You may only check your own presence.' });
   }
   res.json({ online: isUserOnline(userId) });
+});
+
+router.post('/presence/statuses', (req, res) => {
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Administrator access required.' });
+  }
+  const userIds = [...new Set((Array.isArray(req.body?.userIds) ? req.body.userIds : [])
+    .filter((userId) => typeof userId === 'string' && userId.trim())
+    .map((userId) => userId.trim()))];
+  if (userIds.length > 500) {
+    return res.status(400).json({ error: 'A maximum of 500 users may be checked at once.' });
+  }
+  const onlineUsers = getOnlineUsers(userIds);
+  res.json({
+    statuses: Object.fromEntries(userIds.map((userId) => [userId, onlineUsers.has(userId)])),
+  });
 });
 
 router.post('/admin-email-change/initiate', async (req, res) => {

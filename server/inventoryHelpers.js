@@ -50,6 +50,50 @@ export function attachInventoryAvailability(packages, inventoryRows) {
   }));
 }
 
+export async function validatePackageInventory(packageName) {
+  const packageRows = await query(
+    'SELECT groups_json FROM packages WHERE section = ? AND name = ? LIMIT 1',
+    ['cosupplier', packageName],
+  );
+  if (packageRows.length === 0) {
+    throw new Error('The selected package was not found. Please refresh and choose a package again.');
+  }
+
+  let groups;
+  try {
+    groups = JSON.parse(packageRows[0].groups_json || '[]');
+  } catch {
+    throw new Error('The selected package has invalid equipment details. Please contact an administrator.');
+  }
+  const items = Array.isArray(groups)
+    ? groups.flatMap((group) => Array.isArray(group?.items) ? group.items : [])
+    : [];
+  if (items.length === 0) {
+    throw new Error('The selected package has no equipment linked to inventory and cannot be selected.');
+  }
+
+  const inventoryRows = await query('SELECT item_code, name, stock FROM inventory_items');
+  const byCode = new Map(inventoryRows.map((row) => [String(row.item_code), row]));
+  const byName = new Map(inventoryRows.map((row) => [String(row.name).trim().toLowerCase(), row]));
+
+  for (const item of items) {
+    const quantity = String(item.qty ?? '').trim().match(/^(\d+)(?:\s|$)/);
+    const required = quantity ? Number(quantity[1]) : NaN;
+    if (!Number.isInteger(required) || required < 1) {
+      throw new Error(`The required quantity for "${item.name || 'package equipment'}" is invalid.`);
+    }
+    const inventory = (item.inventoryId && byCode.get(String(item.inventoryId)))
+      || byName.get(String(item.name || '').trim().toLowerCase());
+    if (!inventory) {
+      throw new Error(`"${item.name || 'Package equipment'}" is not linked to inventory.`);
+    }
+    const available = Number(inventory.stock) || 0;
+    if (available < required) {
+      throw new Error(`Insufficient stock for package equipment "${inventory.name}". Required: ${required}, Available: ${available}.`);
+    }
+  }
+}
+
 function inventoryLookup(itemCode) {
   const value = String(itemCode);
   return /^\d+$/.test(value)

@@ -41,6 +41,23 @@ export function isUserOnline(userId) {
   return false;
 }
 
+export function getOnlineUsers(userIds) {
+  const requestedIds = new Set(userIds.map(String));
+  const onlineIds = new Set();
+  const now = Date.now();
+  for (const [token, session] of sessions.entries()) {
+    if (session.expiresAt <= now) {
+      sessions.delete(token);
+      continue;
+    }
+    const userId = String(session.user?.id);
+    if (requestedIds.has(userId) && now - session.lastActivityAt <= 45 * 1000) {
+      onlineIds.add(userId);
+    }
+  }
+  return onlineIds;
+}
+
 export function requireAdmin(req, res, next) {
   if (req.user?.role !== 'admin') {
     return res.status(403).json({ error: 'Administrator access required.' });

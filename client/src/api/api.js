@@ -1,18 +1,28 @@
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 
 async function request(path, options = {}) {
-  const storedUser = localStorage.getItem('rrc-auth-user');
+  const { authenticated = true, ...fetchOptions } = options;
   let token = null;
-  if (storedUser) {
-    try {
-      token = JSON.parse(storedUser).token || null;
-    } catch {
-      localStorage.removeItem('rrc-auth-user');
+  if (authenticated) {
+    const storedUser = localStorage.getItem('rrc-auth-user');
+    if (storedUser) {
+      try {
+        token = JSON.parse(storedUser).token || null;
+      } catch {
+        localStorage.removeItem('rrc-auth-user');
+      }
     }
   }
+  const headers = new Headers(fetchOptions.headers || {});
+  if (fetchOptions.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (authenticated && token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
   const response = await fetch(`${apiBase}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    ...options,
+    ...fetchOptions,
+    headers,
   });
 
   const body = await response.json().catch(() => ({}));
@@ -80,7 +90,7 @@ export function checkUsernameAvailability(username) {
 }
 
 export function fetchEvents() {
-  return request('/events');
+  return request('/events', { authenticated: false });
 }
 
 export function fetchRequests(customerId) {
@@ -128,7 +138,7 @@ export function markAllNotificationsRead(customerId) {
 
 
 export function fetchPackages() {
-  return request('/packages', { cache: 'no-store' });
+  return request('/packages', { cache: 'no-store', authenticated: false });
 }
 
 export function fetchUser(userId) {
@@ -139,8 +149,20 @@ export function touchPresence() {
   return request('/user/presence', { method: 'POST' });
 }
 
-export function fetchUserPresence(userId) {
-  return request(`/user/presence?userId=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+export function fetchUserPresenceStatuses(userIds) {
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (ids.length === 0) return Promise.resolve({ statuses: {} });
+
+  const batches = [];
+  for (let index = 0; index < ids.length; index += 500) {
+    batches.push(ids.slice(index, index + 500));
+  }
+  return Promise.all(batches.map((batch) => request('/user/presence/statuses', {
+    method: 'POST',
+    body: JSON.stringify({ userIds: batch }),
+  }))).then((responses) => ({
+    statuses: Object.assign({}, ...responses.map((response) => response.statuses || {})),
+  }));
 }
 
 export function updateUserProfile(userId, profile) {
@@ -352,7 +374,7 @@ export function createAdminPackage(payload) {
 }
 
 export function fetchAboutInfo() {
-  return request('/about');
+  return request('/about', { authenticated: false });
 }
 
 export function updateAboutInfo(payload) {

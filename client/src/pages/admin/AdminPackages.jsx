@@ -70,7 +70,7 @@ export default function AdminPackages() {
   const [headerModal, setHeaderModal] = useState(HEADER_EMPTY);
 
   // ── Add/Edit Equipment modal (inside a package) ──
-  const EQUIP_EMPTY = { show: false, pkgId: null, groupIndex: null, itemIndex: null, name: '', category: 'SOUNDS', qty: '1', unit: 'pc', err: '' };
+  const EQUIP_EMPTY = { show: false, pkgId: null, groupIndex: null, itemIndex: null, inventoryId: '', name: '', category: 'SOUNDS', qty: '1', unit: 'pc', err: '' };
   const [equipModal, setEquipModal] = useState(EQUIP_EMPTY);
 
   // ── Add/Edit Add-On modal ──
@@ -178,7 +178,7 @@ export default function AdminPackages() {
   // EQUIPMENT MODAL (within a main package)
   // ════════════════════════════════════════════
   function openAddEquip(pkgId) {
-    setEquipModal({ show: true, pkgId, groupIndex: null, itemIndex: null, name: '', category: 'SOUNDS', qty: '1', unit: 'pc', err: '' });
+    setEquipModal({ show: true, pkgId, groupIndex: null, itemIndex: null, inventoryId: '', name: '', category: 'SOUNDS', qty: '1', unit: 'pc', err: '' });
   }
 
   function openEditEquip(pkgId, groupIndex, itemIndex) {
@@ -190,12 +190,28 @@ export default function AdminPackages() {
     const parts = item.qty.split(' ');
     const qtyNum  = parts[0] || '1';
     const unitStr = parts.slice(1).join(' ') || 'pc';
-    setEquipModal({ show: true, pkgId, groupIndex, itemIndex, name: item.name, category: group.category, qty: qtyNum, unit: unitStr, err: '' });
+    const inventoryItem = inventoryList.find((inv) =>
+      inv.id === item.inventoryId
+      || inv.name.toLowerCase().trim() === item.name.toLowerCase().trim()
+    );
+    setEquipModal({
+      show: true,
+      pkgId,
+      groupIndex,
+      itemIndex,
+      inventoryId: inventoryItem?.id || '',
+      name: inventoryItem?.name || item.name,
+      category: group.category,
+      qty: qtyNum,
+      unit: unitStr,
+      err: '',
+    });
   }
 
   async function saveEquip() {
-    const { pkgId, groupIndex, itemIndex, name, category, qty, unit } = equipModal;
-    if (!name.trim()) { setEquipModal((p) => ({ ...p, err: 'Name is required.' })); return; }
+    const { pkgId, groupIndex, itemIndex, inventoryId, category, qty, unit } = equipModal;
+    const inventoryItem = inventoryList.find((item) => item.id === inventoryId);
+    if (!inventoryItem) { setEquipModal((p) => ({ ...p, err: 'Select an equipment item from inventory to link it to this package.' })); return; }
     const qtyNum = parseInt(qty, 10);
     if (isNaN(qtyNum) || qtyNum < 1) { setEquipModal((p) => ({ ...p, err: 'Enter a valid quantity.' })); return; }
 
@@ -205,22 +221,20 @@ export default function AdminPackages() {
 
     if (itemIndex !== null) {
       // edit existing
-      const inventoryItem = inventoryList.find((inv) => inv.name.toLowerCase().trim() === name.toLowerCase().trim());
       groups[groupIndex].items[itemIndex] = {
         ...groups[groupIndex].items[itemIndex],
         qty: `${qtyNum} ${unit}`,
-        name: name.trim(),
-        ...(inventoryItem ? { inventoryId: inventoryItem.id } : {}),
+        name: inventoryItem.name,
+        inventoryId: inventoryItem.id,
       };
     } else {
       // add new — find or create group for this category
       let gIdx = groups.findIndex((g) => g.category === category);
       if (gIdx === -1) { groups.push({ category, items: [] }); gIdx = groups.length - 1; }
-      const inventoryItem = inventoryList.find((inv) => inv.name.toLowerCase().trim() === name.toLowerCase().trim());
       groups[gIdx].items.push({
         qty: `${qtyNum} ${unit}`,
-        name: name.trim(),
-        ...(inventoryItem ? { inventoryId: inventoryItem.id } : {}),
+        name: inventoryItem.name,
+        inventoryId: inventoryItem.id,
       });
     }
 
@@ -514,7 +528,7 @@ export default function AdminPackages() {
                               const parts     = item.qty.split(' ');
                               const qNum      = parseInt(parts[0], 10) || 1;
                               const qUnit     = parts.slice(1).join(' ') || 'pc';
-                              const available = getAvailable(item.name);
+                              const available = item.available == null ? getAvailable(item.name) : Number(item.available) || 0;
                               const ok        = available === null ? null : qNum <= available;
                               return (
                                 <div key={iIdx} className="apm-equip-row">
@@ -753,31 +767,26 @@ export default function AdminPackages() {
           </div>
           <div className="apm-modal-bd">
             <label className="m-label">Equipment Name</label>
-            {inventoryList.length > 0 && (
-              <select
-                className="m-input"
-                style={{ marginBottom: 8 }}
-                value={inventoryList.some(inv => inv.name.toLowerCase().trim() === equipModal.name.toLowerCase().trim()) ? equipModal.name : ''}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val) setEquipModal((p) => ({ ...p, name: val }));
-                }}
-              >
-                <option value="">Select from inventory…</option>
-                {inventoryList.map((inv) => (
-                  <option key={inv.id || inv.itemCode || inv.name} value={inv.name}>
-                    {inv.name} ({Number(inv.stock) || 0} available)
-                  </option>
-                ))}
-              </select>
-            )}
-            <input
+            <select
               className="m-input"
-              value={equipModal.name}
-              onChange={(e) => setEquipModal((p) => ({ ...p, name: e.target.value }))}
-              placeholder="e.g. Main Powered Speaker Single 15 inch"
-            />
-            {getAvailable(equipModal.name) !== null && (
+              value={equipModal.inventoryId}
+              onChange={(e) => {
+                const inventoryItem = inventoryList.find((item) => item.id === e.target.value);
+                setEquipModal((p) => ({
+                  ...p,
+                  inventoryId: inventoryItem?.id || '',
+                  name: inventoryItem?.name || '',
+                }));
+              }}
+            >
+              <option value="">Select from inventory…</option>
+              {inventoryList.map((inv) => (
+                <option key={inv.id || inv.itemCode || inv.name} value={inv.id}>
+                  {inv.name} ({Number(inv.stock) || 0} available)
+                </option>
+              ))}
+            </select>
+            {equipModal.inventoryId && getAvailable(equipModal.name) !== null && (
               <p style={{ marginTop: 6, fontSize: '12.5px', fontStyle: 'italic', color: '#666' }}>
                 Available stock in inventory: {getAvailable(equipModal.name)} units
               </p>

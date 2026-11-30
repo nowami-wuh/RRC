@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { createRequest, fetchAboutInfo, fetchEvents, fetchInventory, fetchPackages } from '../api/api';
 import { formatDisplayDate, timeToMinutes } from '../utils/dateTime';
 import { recommendPackage } from '../utils/packageRecommendation';
+import { getPackageAvailability } from '../utils/packageAvailability';
 import '../styles/make-request.css';
 
 function generateId(prefix = 'BK') {
@@ -233,7 +234,10 @@ export default function MakeRequest() {
   );
 
   const packageRecommendation = useMemo(
-    () => recommendPackage(bookingPackages, bookForm.pax),
+    () => recommendPackage(
+      bookingPackages.filter((pkg) => getPackageAvailability(pkg).available),
+      bookForm.pax,
+    ),
     [bookForm.pax, bookingPackages],
   );
 
@@ -306,6 +310,13 @@ export default function MakeRequest() {
     if (type === 'book' && !/^\d+$/.test(String(form.pax))) {
       setError('Please enter a whole, non-negative number of guests.');
       return;
+    }
+    if (type === 'book' && form.packageSuggestion) {
+      const selectedPackage = bookingPackages.find((pkg) => pkg.name === form.packageSuggestion);
+      if (!selectedPackage || !getPackageAvailability(selectedPackage).available) {
+        setError('That package is unavailable because its included equipment is out of stock or not linked to inventory. Please choose another package.');
+        return;
+      }
     }
     const location = venueLocation[type];
     const barangay = findBarangay(location.city, location.barangay);
@@ -592,8 +603,15 @@ export default function MakeRequest() {
               <option value="">No preference</option>
               {bookingPackagesLoading && <option disabled>Loading packages...</option>}
               {bookingPackages.map((pkg) => (
-                <option key={pkg.id} value={pkg.name}>
-                  {pkg.name.toUpperCase()}{pkg.id === packageRecommendation?.pkg.id ? ' (Recommended)' : ''}
+                <option
+                  key={pkg.id}
+                  value={pkg.name}
+                  disabled={!getPackageAvailability(pkg).available}
+                >
+                  {pkg.name.toUpperCase()}
+                  {!getPackageAvailability(pkg).available
+                    ? ' (Unavailable)'
+                    : pkg.id === packageRecommendation?.pkg.id ? ' (Recommended)' : ''}
                 </option>
               ))}
             </select>
@@ -663,6 +681,11 @@ export default function MakeRequest() {
                 )}
                 <div className="package-inclusions">
                   <strong>Included equipment and availability</strong>
+                  {!getPackageAvailability(packageToShow).available && (
+                    <p className="package-capacity-warning">
+                      This package cannot be selected because one or more included items are unavailable or not linked to inventory.
+                    </p>
+                  )}
                   {(packageToShow.groups || []).length === 0 ? (
                     <p>Package equipment details are not listed.</p>
                   ) : (
@@ -670,17 +693,21 @@ export default function MakeRequest() {
                       <div className="package-inclusion-group" key={group.category}>
                         <span>{group.category}</span>
                         <ul>
-                          {(group.items || []).map((item, index) => (
-                            <li key={`${item.name}-${index}`}>
-                              <span>{item.name}</span>
-                              <span className={item.available === 0 ? 'out-of-stock' : ''}>
-                                {item.qty || 'Included'}
-                                {item.available == null
-                                  ? ' · stock availability not listed'
-                                  : ` · ${item.available} available`}
-                              </span>
-                            </li>
-                          ))}
+                          {(group.items || []).map((item, index) => {
+                            const itemAvailability = getPackageAvailability({ groups: [{ items: [item] }] });
+                            const required = itemAvailability.unavailableItems[0]?.required;
+                            return (
+                              <li key={`${item.name}-${index}`}>
+                                <span>{item.name}</span>
+                                <span className={itemAvailability.available ? '' : 'out-of-stock'}>
+                                  {item.qty || 'Included'} · {item.available == null
+                                    ? 'not linked to inventory'
+                                    : `${item.available} available`}
+                                  {required && Number(item.available) < required ? ` (needs ${required})` : ''}
+                                </span>
+                              </li>
+                            );
+                          })}
                         </ul>
                       </div>
                     ))

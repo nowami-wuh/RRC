@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { editAdminInquiryMessage, fetchAdminInquiries, fetchAdminInquiryProfiles, fetchAdminRequests, sendAdminInquiryReply, fetchUser, fetchUserPresence, markConversationRead, deleteConversation, updateAdminRequest } from '../../api/api';
+import { editAdminInquiryMessage, fetchAdminInquiries, fetchAdminInquiryProfiles, fetchAdminRequests, sendAdminInquiryReply, fetchUser, fetchUserPresenceStatuses, markConversationRead, deleteConversation, updateAdminRequest } from '../../api/api';
 import { formatTime12Hour } from '../../utils/dateTime';
 
 function getMessageDateHeader(createdAt, timeLabel) {
@@ -319,36 +319,40 @@ export default function AdminInquiries() {
   }, [activeConv, customerAvatars, messages]);
 
   // Presence is polled separately so status stays live without re-downloading avatars.
+  const presenceUserIdsKey = JSON.stringify([...new Set([
+    ...messages.map((message) => message.customerPublicId).filter(Boolean),
+    activeConv,
+  ])].sort());
   useEffect(() => {
-    const customerIds = [...new Set([
-      ...messages.map((message) => message.customerPublicId).filter(Boolean),
-      activeConv,
-    ])];
+    const customerIds = JSON.parse(presenceUserIdsKey);
     if (customerIds.length === 0) return undefined;
 
     let active = true;
     const refreshPresence = () => {
-      Promise.all(customerIds.map((customerId) => fetchUserPresence(customerId)))
-        .then((responses) => {
+      if (document.visibilityState !== 'visible') return;
+      fetchUserPresenceStatuses(customerIds)
+        .then(({ statuses }) => {
           if (!active) return;
-          setCustomerOnlineStatus((prev) => responses.reduce((next, response, index) => ({
-            ...next,
-            [customerIds[index]]: Boolean(response?.online),
-          }), prev));
+          setCustomerOnlineStatus((prev) => ({ ...prev, ...statuses }));
         })
         .catch(() => {});
     };
 
     refreshPresence();
     const interval = window.setInterval(refreshPresence, 30000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshPresence();
+    };
     window.addEventListener('focus', refreshPresence);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       active = false;
       window.clearInterval(interval);
       window.removeEventListener('focus', refreshPresence);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [activeConv, messages]);
+  }, [presenceUserIdsKey]);
 
   const activeConversation = conversationMap[activeConv];
   const activeMessages = activeConversation?.messages || [];

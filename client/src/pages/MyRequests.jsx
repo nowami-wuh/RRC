@@ -736,8 +736,15 @@ export default function MyRequests() {
 
   useEffect(() => {
     loadData();
-    const intervalId = window.setInterval(() => loadData(false), 60_000);
-    return () => window.clearInterval(intervalId);
+    const refreshVisibleRequests = () => {
+      if (document.visibilityState === 'visible') loadData(false);
+    };
+    const intervalId = window.setInterval(refreshVisibleRequests, 60_000);
+    document.addEventListener('visibilitychange', refreshVisibleRequests);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshVisibleRequests);
+    };
   }, [loadData]);
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import {
 } from '../bookingCapacity.js';
 
 const router = express.Router();
+const CALENDAR_VISIBLE_STATUSES = ['upcoming', 'confirmed', 'paid', 'completed'];
 
 function formatYMD(dateInput) {
   if (!dateInput) return '';
@@ -26,9 +27,7 @@ router.get('/', (req, res) => {
   Promise.all([
     query('SELECT event_date, events_json FROM events ORDER BY event_date ASC'),
     query(
-      `SELECT type, status, event_json FROM requests
-       WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
-      ACTIVE_BOOKING_STATUSES,
+      `SELECT request_code, type, status, event_json FROM requests WHERE type = 'book'`,
     ),
     query('SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 LIMIT 1'),
   ])
@@ -44,7 +43,31 @@ router.get('/', (req, res) => {
       const bookingCountsByDate = getBookingCounts(bookingRows);
       const fullyBookedDates = Object.keys(bookingCountsByDate)
         .filter((date) => bookingCountsByDate[date] >= dailyBookingLimit);
-      res.json({ dates, eventsByDate, dailyBookingLimit, bookingCountsByDate, fullyBookedDates });
+      const calendarBookingsByCode = Object.fromEntries(bookingRows.map((row) => {
+        const status = String(row.status || '').toLowerCase();
+        const event = CALENDAR_VISIBLE_STATUSES.includes(status)
+          ? parseJson(row.event_json, {})
+          : null;
+        return [row.request_code, {
+          status: row.status,
+          event: event ? {
+            date: event.date,
+            endDate: event.endDate,
+            title: event.title,
+            venue: event.venue,
+            timeStart: event.timeStart,
+            timeEnd: event.timeEnd,
+          } : null,
+        }];
+      }));
+      res.json({
+        dates,
+        eventsByDate,
+        dailyBookingLimit,
+        bookingCountsByDate,
+        fullyBookedDates,
+        calendarBookingsByCode,
+      });
     })
     .catch((error) => {
       res.status(500).json({ error: error.message || 'Unable to load events' });

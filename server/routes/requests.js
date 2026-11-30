@@ -2,7 +2,13 @@ import express from 'express';
 import { execute, parseJson, query, safeJson, transaction } from '../db.js';
 import { hasEventEnded } from '../eventStatus.js';
 import { sendAdminNewRequestEmail, sendRequestConfirmationEmail } from '../mailer.js';
-import { parseEquipmentList, validateEquipmentStock, reserveEquipmentStock, releaseEquipmentStock } from '../inventoryHelpers.js';
+import {
+  parseEquipmentList,
+  validateEquipmentStock,
+  validatePackageInventory,
+  reserveEquipmentStock,
+  releaseEquipmentStock,
+} from '../inventoryHelpers.js';
 import {
   ACTIVE_BOOKING_STATUSES,
   DEFAULT_DAILY_BOOKING_LIMIT,
@@ -362,6 +368,14 @@ router.post('/', async (req, res) => {
     };
 
     const equipmentItems = parseEquipmentList(payload.equipment);
+
+    if (requestType === 'book' && String(payload.packageSuggestion || '').trim()) {
+      try {
+        await validatePackageInventory(String(payload.packageSuggestion).trim());
+      } catch (packageError) {
+        return res.status(400).json({ error: packageError.message });
+      }
+    }
 
     // 1. Validate requested equipment quantities against current inventory
     try {

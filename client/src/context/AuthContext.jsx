@@ -45,12 +45,20 @@ export function AuthProvider({ children }) {
     if (!user?.id) return undefined;
 
     const reportPresence = () => {
+      if (document.visibilityState !== 'visible') return;
       touchPresence().catch(() => {});
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') reportPresence();
     };
 
     reportPresence();
     const interval = window.setInterval(reportPresence, 30000);
-    return () => window.clearInterval(interval);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [user?.id]);
 
   return (

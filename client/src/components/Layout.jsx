@@ -97,7 +97,7 @@ export default function Layout() {
   const [notifOpen, setNotifOpen] = useState(false);
 
   const loadNotifications = () => {
-    if (!user?.id) return;
+    if (!user?.id || document.visibilityState !== 'visible') return;
     fetchNotifications(user.id)
       .then((data) => setNotifications(data.notifications || []))
       .catch((err) => console.error('Failed to load notifications:', err));
@@ -106,7 +106,14 @@ export default function Layout() {
   useEffect(() => {
     loadNotifications();
     const interval = setInterval(loadNotifications, 60000);
-    return () => clearInterval(interval);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') loadNotifications();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [user?.id]);
 
   const handleLogout = () => {

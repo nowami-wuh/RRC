@@ -94,6 +94,7 @@ export default function AdminLayout() {
   useEffect(() => {
     let active = true;
     const loadPendingCount = () => {
+      if (document.visibilityState !== 'visible') return;
       fetchAdminSummary()
         .then(({ summary }) => {
           if (active) setPendingRequestCount(Number(summary?.pendingRequests) || 0);
@@ -105,9 +106,14 @@ export default function AdminLayout() {
 
     loadPendingCount();
     const intervalId = window.setInterval(loadPendingCount, 60000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') loadPendingCount();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 
