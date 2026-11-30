@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchEvents, fetchAdminRequests } from '../../api/api';
+import { fetchEvents, fetchAdminRequests, updateAdminBookingLimit } from '../../api/api';
 import '../../styles/admin.css';
 import { formatTime12Hour, formatTimeRange } from '../../utils/dateTime';
 
@@ -47,12 +47,22 @@ export default function AdminDashboard() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(null);
   const [events, setEvents] = useState({});
+  const [bookingCountsByDate, setBookingCountsByDate] = useState({});
+  const [dailyBookingLimit, setDailyBookingLimit] = useState(2);
+  const [bookingLimitDraft, setBookingLimitDraft] = useState('2');
+  const [bookingLimitMessage, setBookingLimitMessage] = useState('');
+  const [bookingLimitError, setBookingLimitError] = useState('');
+  const [savingBookingLimit, setSavingBookingLimit] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     Promise.all([fetchEvents(), fetchAdminRequests()])
       .then(([eventsData, requestsData]) => {
+        const configuredLimit = Number(eventsData.dailyBookingLimit) || 2;
+        setDailyBookingLimit(configuredLimit);
+        setBookingLimitDraft(String(configuredLimit));
+        setBookingCountsByDate(eventsData.bookingCountsByDate || {});
         const requests = requestsData.requests || [];
 
         // Map request_code -> request object for fast status lookup
@@ -132,6 +142,31 @@ export default function AdminDashboard() {
       .finally(() => setLoading(false));
   }, []);
 
+  const handleSaveBookingLimit = async (event) => {
+    event.preventDefault();
+    const limit = Number(bookingLimitDraft);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 4294967295) {
+      setBookingLimitError('Enter a whole number from 1 to 4,294,967,295.');
+      setBookingLimitMessage('');
+      return;
+    }
+
+    setSavingBookingLimit(true);
+    setBookingLimitError('');
+    setBookingLimitMessage('');
+    try {
+      const result = await updateAdminBookingLimit(limit);
+      const savedLimit = Number(result.maxBookingsPerDay) || limit;
+      setDailyBookingLimit(savedLimit);
+      setBookingLimitDraft(String(savedLimit));
+      setBookingLimitMessage('Daily booking limit saved.');
+    } catch (error) {
+      setBookingLimitError(error.message || 'Unable to save daily booking limit.');
+    } finally {
+      setSavingBookingLimit(false);
+    }
+  };
+
   const days = useMemo(() => {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -184,6 +219,10 @@ export default function AdminDashboard() {
             <span className="legend-dot has-event" />
             Has event
           </span>
+          <span className="legend-item">
+            <span className="legend-dot fully-booked" />
+            Fully booked
+          </span>
         </div>
       </header>
 
@@ -226,12 +265,14 @@ export default function AdminDashboard() {
                 const isToday = dateKey === todayKey && !day.otherMonth;
                 const isSelected = selectedDate && formatDate(selectedDate) === dateKey;
                 const hasEvent = !!events[dateKey];
+                const isFullyBooked = (bookingCountsByDate[dateKey] || 0) >= dailyBookingLimit;
                 return (
                   <div
                     key={dateKey}
                     className={`calendar-day ${day.otherMonth ? 'other-month' : ''} ${isToday ? 'today' : ''} ${
                       isSelected ? 'selected' : ''
-                    } ${hasEvent ? 'has-event' : ''}`}
+                    } ${hasEvent ? 'has-event' : ''} ${isFullyBooked ? 'fully-booked' : ''}`}
+                    title={isFullyBooked ? `Fully booked (${bookingCountsByDate[dateKey]}/${dailyBookingLimit})` : undefined}
                     onClick={() => handleDateClick(day)}
                   >
                     {day.date.getDate()}
@@ -240,6 +281,27 @@ export default function AdminDashboard() {
               })}
             </div>
           </div>
+          <form className="booking-capacity-settings" onSubmit={handleSaveBookingLimit}>
+            <label htmlFor="daily-booking-limit">Maximum bookings per day</label>
+            <div className="booking-capacity-controls">
+              <input
+                id="daily-booking-limit"
+                type="number"
+                min="1"
+                max="4294967295"
+                step="1"
+                value={bookingLimitDraft}
+                onChange={(event) => setBookingLimitDraft(event.target.value)}
+                required
+              />
+              <button type="submit" disabled={savingBookingLimit}>
+                {savingBookingLimit ? 'Saving…' : 'Save limit'}
+              </button>
+            </div>
+            <p>Current limit: {dailyBookingLimit} booking{dailyBookingLimit === 1 ? '' : 's'} per day.</p>
+            {bookingLimitError && <p className="booking-capacity-error" role="alert">{bookingLimitError}</p>}
+            {bookingLimitMessage && <p className="booking-capacity-success" role="status">{bookingLimitMessage}</p>}
+          </form>
         </section>
 
         <section className="events-section">
@@ -250,6 +312,11 @@ export default function AdminDashboard() {
             {!selectedDate && (
               <p className="events-instruction">
                 Select a date with event to view here
+              </p>
+            )}
+            {selectedDate && (bookingCountsByDate[formatDate(selectedDate)] || 0) >= dailyBookingLimit && (
+              <p className="fully-booked-notice">
+                Fully booked ({bookingCountsByDate[formatDate(selectedDate)]}/{dailyBookingLimit} bookings)
               </p>
             )}
           </div>

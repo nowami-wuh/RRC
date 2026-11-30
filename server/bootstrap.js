@@ -1,5 +1,6 @@
 import { execute, query, safeJson } from './db.js';
 import { hashPassword } from './passwords.js';
+import { DEFAULT_DAILY_BOOKING_LIMIT } from './bookingCapacity.js';
 
 async function addColumnIfMissing(sql) {
   try {
@@ -89,6 +90,17 @@ export async function ensureDatabaseSchema() {
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
+
+  await execute(`
+    CREATE TABLE IF NOT EXISTS booking_capacity (
+      id TINYINT UNSIGNED PRIMARY KEY,
+      max_bookings_per_day INT UNSIGNED NOT NULL DEFAULT ${DEFAULT_DAILY_BOOKING_LIMIT}
+    )
+  `);
+  await execute(
+    'INSERT IGNORE INTO booking_capacity (id, max_bookings_per_day) VALUES (1, ?)',
+    [DEFAULT_DAILY_BOOKING_LIMIT],
+  );
 
   await execute(`
     CREATE TABLE IF NOT EXISTS packages (

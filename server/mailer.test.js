@@ -19,7 +19,12 @@ test('admin request email uses the current recipient and escapes request details
     await sendAdminNewRequestEmail('updated-admin@example.com', {
       id: 'REQ-123',
       type: 'book',
-      event: { title: '<script>event</script>', date: '2099-12-31', venue: 'Main Hall' },
+      event: {
+        title: '<script>event</script>',
+        date: '2099-12-31',
+        endDate: '2100-01-01',
+        venue: 'Main Hall',
+      },
       customerName: 'Test Customer',
       customerEmail: 'customer@example.com',
     });
@@ -27,6 +32,8 @@ test('admin request email uses the current recipient and escapes request details
     assert.deepEqual(payload.to, [{ email: 'updated-admin@example.com' }]);
     assert.match(payload.htmlContent, /&lt;script&gt;event&lt;\/script&gt;/);
     assert.doesNotMatch(payload.htmlContent, /<script>event<\/script>/);
+    assert.match(payload.textContent, /Date: 2099-12-31 - 2100-01-01/);
+    assert.match(payload.htmlContent, /2099-12-31 - 2100-01-01/);
   } finally {
     globalThis.fetch = previousFetch;
     if (previousApiKey === undefined) {

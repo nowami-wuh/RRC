@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   checkUsernameAvailability,
@@ -445,6 +445,11 @@ export default function LoginSignup() {
             <span className="booking-badge">BOOKING</span>
           </h1>
           <p className="tagline">Book, Schedule, Inquire</p>
+          {!isAdminMode && (
+            <Link to="/package-rate" className="login-rates-link">
+              View packages &amp; rates
+            </Link>
+          )}
           <div className="tagline-line"></div>
         </div>
       </div>

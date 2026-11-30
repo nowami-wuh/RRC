@@ -51,6 +51,8 @@ export default function HomePage() {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(null);
   const [events, setEvents] = useState({});
+  const [bookingCountsByDate, setBookingCountsByDate] = useState({});
+  const [dailyBookingLimit, setDailyBookingLimit] = useState(2);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -60,6 +62,8 @@ export default function HomePage() {
 
     Promise.all([fetchEvents(), allRequestsFetch])
       .then(([eventsData, allRequestsData]) => {
+        setBookingCountsByDate(eventsData.bookingCountsByDate || {});
+        setDailyBookingLimit(Number(eventsData.dailyBookingLimit) || 2);
         const requests = allRequestsData.requests || [];
 
         // Map request_code -> request object for fast status lookup
@@ -185,6 +189,10 @@ export default function HomePage() {
             <span className="legend-dot has-event"></span>
             Has event
           </span>
+          <span className="legend-item">
+            <span className="legend-dot fully-booked"></span>
+            Fully booked
+          </span>
         </div>
       </header>
 
@@ -210,10 +218,12 @@ export default function HomePage() {
               const isToday = dateKey === todayKey && !day.otherMonth;
               const isSelected = selectedDate && formatDate(selectedDate) === dateKey;
               const hasEvent = !!events[dateKey];
+              const isFullyBooked = (bookingCountsByDate[dateKey] || 0) >= dailyBookingLimit;
               return (
                 <div
                   key={dateKey}
-                  className={`calendar-day ${day.otherMonth ? 'other-month' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${hasEvent ? 'has-event' : ''}`}
+                  className={`calendar-day ${day.otherMonth ? 'other-month' : ''} ${isToday ? 'today' : ''} ${isSelected ? 'selected' : ''} ${hasEvent ? 'has-event' : ''} ${isFullyBooked ? 'fully-booked' : ''}`}
+                  title={isFullyBooked ? `Fully booked (${bookingCountsByDate[dateKey]}/${dailyBookingLimit})` : undefined}
                   onClick={() => handleDateClick(day)}
                 >
                   {day.date.getDate()}
@@ -227,6 +237,11 @@ export default function HomePage() {
           <div className="events-header" id="eventsHeader">
             <h3 className="events-date">{selectedDate ? formatDisplayDate(selectedDate) : 'Select a date'}</h3>
             <p className="events-instruction">{selectedDate ? 'Events for this day' : 'Select a date with event to view here'}</p>
+            {selectedDate && (bookingCountsByDate[formatDate(selectedDate)] || 0) >= dailyBookingLimit && (
+              <p className="fully-booked-notice">
+                Fully booked ({bookingCountsByDate[formatDate(selectedDate)]}/{dailyBookingLimit} bookings)
+              </p>
+            )}
           </div>
 
           <div className="events-list" id="eventsList">

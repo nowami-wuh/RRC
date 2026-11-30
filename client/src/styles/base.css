@@ -578,22 +578,28 @@ img {
   }
 
   .sidebar-nav {
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
     gap: 6px;
-    -webkit-overflow-scrolling: touch;
   }
 
   .nav-item {
-    white-space: nowrap;
+    min-width: 0;
+    min-height: 54px;
+    flex-direction: column;
+    justify-content: center;
+    white-space: normal;
     font-size: 12px;
-    padding: 8px 10px;
-    gap: 8px;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: anywhere;
+    padding: 7px 4px;
+    gap: 4px;
   }
 
   .nav-icon {
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     flex-shrink: 0;
   }
 
@@ -638,20 +644,15 @@ img {
     padding: 1px 4px;
   }
 
-  .sidebar-nav {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-  }
-
   .nav-item {
     font-size: 11px;
-    padding: 7px 9px;
-    gap: 6px;
+    padding: 7px 3px;
+    gap: 4px;
   }
 
   .nav-icon {
-    width: 15px;
-    height: 15px;
+    width: 17px;
+    height: 17px;
   }
 
   .main-content {

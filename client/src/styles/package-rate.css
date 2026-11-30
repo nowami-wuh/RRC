@@ -13,6 +13,51 @@
     --no-red: #D88A8A;
 }
 
+.public-rates-shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-beige);
+}
+.public-rates-header {
+    min-height: 72px;
+    padding: 12px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    background: white;
+    border-bottom: 1px solid var(--border);
+}
+.public-rates-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-dark);
+    font-family: 'Garet Heavy', sans-serif;
+    font-size: 16px;
+    text-decoration: none;
+}
+.public-rates-brand img {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+.public-rates-login {
+    padding: 10px 16px;
+    border-radius: 24px;
+    background: var(--dark-blue);
+    color: white;
+    font-family: 'Garet Heavy', sans-serif;
+    font-size: 13px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.public-rates-login:hover {
+    background: #385e92;
+}
+
 /* ══════════════════════════════
    MAIN
 ══════════════════════════════ */
@@ -302,6 +347,7 @@
     .package-rate-page .qty-val { font-size: 12px; }
 }
 @media (max-width: 768px) {
+    .public-rates-header { padding: 10px 16px; }
     .top-tabs { padding: 16px 16px 0; }
     .top-tab-track { margin: 0 16px; }
     .tab-body { padding: 16px; }
@@ -309,6 +355,10 @@
     .addon-row { flex-wrap: wrap; }
 }
 @media (max-width: 480px) {
+    .public-rates-header { padding: 10px; }
+    .public-rates-brand { gap: 8px; font-size: 13px; }
+    .public-rates-brand img { width: 34px; height: 34px; }
+    .public-rates-login { padding: 9px 11px; font-size: 11px; }
     .top-tabs { padding: 12px 10px 0; }
     .top-tab { font-size: 13px; }
     .top-tab-track { margin: 0 10px; }

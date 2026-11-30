@@ -217,6 +217,13 @@ export function fetchAdminSummary() {
   return request('/admin/summary');
 }
 
+export function updateAdminBookingLimit(maxBookingsPerDay) {
+  return request('/admin/booking-capacity', {
+    method: 'PATCH',
+    body: JSON.stringify({ maxBookingsPerDay }),
+  });
+}
+
 export function fetchAdminRequests() {
   return request('/admin/requests');
 }

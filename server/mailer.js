@@ -22,6 +22,13 @@ function escapeHtml(value) {
   }[character]));
 }
 
+function getEventDateRange(event) {
+  const startDate = event.date || 'N/A';
+  return event.endDate && event.endDate !== event.date
+    ? `${startDate} - ${event.endDate}`
+    : startDate;
+}
+
 /**
  * Low-level send helper using Brevo's Transactional Email API.
  * Falls back to console logging in local dev when BREVO_API_KEY is missing.
@@ -178,6 +185,7 @@ export async function sendSignupConfirmationEmail(email, username = '') {
 export async function sendRequestConfirmationEmail(email, request) {
   const { id, type, event = {} } = request;
   const typeLabel = type === 'book' ? 'Booking' : 'Inquiry';
+  const eventDate = getEventDateRange(event);
 
   await sendMail({
     to: email,
@@ -189,7 +197,7 @@ We have received your ${typeLabel.toLowerCase()} request (${id}).
 
 Event Details:
   Title : ${event.title || 'N/A'}
-  Date  : ${event.date || 'N/A'}
+  Date  : ${eventDate}
   Venue : ${event.venue || 'N/A'}
 
 Our team will review your request and get back to you shortly.
@@ -216,7 +224,7 @@ Thank you for choosing RRC Lights & Sounds!
           </tr>
           <tr>
             <td style="padding: 8px 12px; font-weight: bold; color: #555;">Event Date</td>
-            <td style="padding: 8px 12px;">${event.date || 'N/A'}</td>
+            <td style="padding: 8px 12px;">${escapeHtml(eventDate)}</td>
           </tr>
           <tr style="background: #f5f7fb;">
             <td style="padding: 8px 12px; font-weight: bold; color: #555;">Venue</td>
@@ -235,10 +243,11 @@ Thank you for choosing RRC Lights & Sounds!
 export async function sendAdminNewRequestEmail(email, request) {
   const { id, type, event = {}, customerName, customerEmail } = request;
   const typeLabel = type === 'book' ? 'Booking' : 'Rent';
+  const eventDate = getEventDateRange(event);
   await sendMail({
     to: email,
     subject: `RRC Lights & Sounds – New ${typeLabel} Request (${id})`,
-    text: `A new ${typeLabel.toLowerCase()} request (${id}) is awaiting review.\n\nCustomer: ${customerName || 'Unknown'}\nCustomer email: ${customerEmail || 'N/A'}\nEvent: ${event.title || 'N/A'}\nDate: ${event.date || 'N/A'}\nVenue: ${event.venue || 'N/A'}`,
+    text: `A new ${typeLabel.toLowerCase()} request (${id}) is awaiting review.\n\nCustomer: ${customerName || 'Unknown'}\nCustomer email: ${customerEmail || 'N/A'}\nEvent: ${event.title || 'N/A'}\nDate: ${eventDate}\nVenue: ${event.venue || 'N/A'}`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #eee; border-radius: 10px;">
         <h2 style="color: #38629B; text-align: center;">RRC Lights &amp; Sounds</h2>
@@ -247,7 +256,7 @@ export async function sendAdminNewRequestEmail(email, request) {
         <p><strong>Customer:</strong> ${escapeHtml(customerName || 'Unknown')}</p>
         <p><strong>Customer email:</strong> ${escapeHtml(customerEmail || 'N/A')}</p>
         <p><strong>Event:</strong> ${escapeHtml(event.title || 'N/A')}</p>
-        <p><strong>Date:</strong> ${escapeHtml(event.date || 'N/A')}</p>
+        <p><strong>Date:</strong> ${escapeHtml(eventDate)}</p>
         <p><strong>Venue:</strong> ${escapeHtml(event.venue || 'N/A')}</p>
         <p>Please review this request in the admin dashboard.</p>
       </div>
@@ -263,6 +272,7 @@ export async function sendAdminNewRequestEmail(email, request) {
 export async function sendRequestStatusEmail(email, request) {
   const { id, type, status, event = {}, denialReason } = request;
   const typeLabel = type === 'book' ? 'Booking' : 'Rent';
+  const eventDate = getEventDateRange(event);
 
   const statusConfig = {
     approved:        { color: '#16a34a', label: 'Approved',          msg: 'Your request has been approved! Please check your billing details in My Requests and arrange your downpayment via chat with the admin.' },
@@ -284,7 +294,7 @@ Hi there,
 Your ${typeLabel.toLowerCase()} request (${id}) status has been updated.
 
 Status : ${cfg.label}
-Event  : ${event.title || 'N/A'} on ${event.date || 'N/A'}
+Event  : ${event.title || 'N/A'} on ${eventDate}
 Venue  : ${event.venue || 'N/A'}
 
 ${cfg.msg}
@@ -316,7 +326,7 @@ Thank you for choosing RRC Lights & Sounds!
           </tr>
           <tr>
             <td style="padding: 8px 12px; font-weight: bold; color: #555;">Event Date</td>
-            <td style="padding: 8px 12px;">${escapeHtml(event.date || 'N/A')}</td>
+            <td style="padding: 8px 12px;">${escapeHtml(eventDate)}</td>
           </tr>
           <tr style="background: #f5f7fb;">
             <td style="padding: 8px 12px; font-weight: bold; color: #555;">Venue</td>
@@ -371,16 +381,17 @@ export async function sendCustomerPendingRequestReminderEmail(email, request) {
 export async function sendAdminPendingRequestReminderEmail(email, request) {
   const { id, event = {}, customerName, businessDays } = request;
   const message = `Request ${id} for ${event.title || 'an event'} has been pending for ${businessDays} business day${businessDays === 1 ? '' : 's'} and still needs admin action. It will be automatically denied after 5 business days if it remains pending.`;
+  const eventDate = getEventDateRange(event);
   await sendMail({
     to: email,
     subject: `RRC Lights & Sounds – Action Needed for Request ${id}`,
-    text: `${message}\nCustomer: ${customerName || 'Unknown'}\nEvent date: ${event.date || 'N/A'}`,
+    text: `${message}\nCustomer: ${customerName || 'Unknown'}\nEvent date: ${eventDate}`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; border: 1px solid #eee; border-radius: 10px;">
         <h2 style="color: #38629B; text-align: center;">RRC Lights &amp; Sounds</h2>
         <p>${escapeHtml(message)}</p>
         <p><strong>Customer:</strong> ${escapeHtml(customerName || 'Unknown')}</p>
-        <p><strong>Event date:</strong> ${escapeHtml(event.date || 'N/A')}</p>
+        <p><strong>Event date:</strong> ${escapeHtml(eventDate)}</p>
         <p>Please review this request in the admin dashboard and confirm or reject it.</p>
         <p>This is an automated message. Please do not reply.</p>
       </div>

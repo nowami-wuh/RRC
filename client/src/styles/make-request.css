@@ -137,6 +137,176 @@
   line-height: 1.4;
 }
 
+.field-help.booking-capacity-full {
+  color: #842029;
+  font-weight: 700;
+}
+
+.package-suggestion-hint,
+.package-suggestion-card {
+  margin: 0;
+  padding: 14px 16px;
+  border-top: 1px solid #d5dced;
+}
+
+.package-suggestion-hint {
+  color: var(--text-gray);
+  font-size: 13px;
+}
+
+.package-suggestion-card {
+  background: #f7f9fd;
+  color: var(--text-dark);
+}
+
+.package-suggestion-card.recommended {
+  border-left: 5px solid #24804a;
+  background: #effaf2;
+}
+
+.package-suggestion-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.package-suggestion-eyebrow {
+  color: #17653a;
+  font-family: 'Garet Heavy', sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.package-suggestion-heading h3 {
+  margin: 3px 0;
+  color: var(--dark-blue);
+  font-family: 'Garet Heavy', sans-serif;
+  font-size: 16px;
+}
+
+.package-suggestion-heading p,
+.package-suggestion-note {
+  margin: 0;
+  color: var(--text-gray);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.package-select-recommendation {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid #17653a;
+  border-radius: 6px;
+  background: #17653a;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.package-select-recommendation:hover {
+  background: #104c2b;
+}
+
+.package-suggestion-price {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  white-space: nowrap;
+  color: var(--dark-blue);
+  font-size: 14px;
+}
+
+.package-suggestion-price span {
+  color: #237a39;
+  font-size: 12px;
+}
+
+.package-inclusions {
+  margin-top: 12px;
+}
+
+.package-inclusions > strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.package-inclusion-group + .package-inclusion-group {
+  margin-top: 8px;
+}
+
+.package-inclusion-group > span {
+  color: #48566c;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.package-inclusion-group ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.package-inclusion-group li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid #e4e9f1;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.package-inclusion-group li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.package-inclusion-group li > span:last-child {
+  flex: 0 0 auto;
+  color: #237a39;
+  text-align: right;
+}
+
+.package-inclusion-group li > span.out-of-stock {
+  color: #b42318;
+  font-weight: 700;
+}
+
+.package-capacity-warning,
+.package-recommendation-note {
+  margin: 10px 0 0;
+  color: #842029;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.package-recommendation-note {
+  color: var(--text-gray);
+}
+
+.package-recommendation-note button {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dark-blue);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.package-suggestion-note {
+  margin-top: 10px;
+  white-space: pre-line;
+}
+
 /* ── Form Fields Table ──────────────────────────────────────────────────── */
 .form-fields {
   border: 2.5px solid var(--dark-blue);
@@ -254,6 +424,23 @@
 
   .venue-fields .field-input:last-of-type {
     border-bottom: none;
+  }
+
+  .package-suggestion-heading {
+    flex-direction: column;
+  }
+
+  .package-suggestion-price {
+    justify-items: start;
+  }
+
+  .package-inclusion-group li {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .package-inclusion-group li > span:last-child {
+    text-align: left;
   }
 }
 

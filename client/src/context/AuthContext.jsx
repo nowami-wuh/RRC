@@ -49,7 +49,7 @@ export function AuthProvider({ children }) {
     };
 
     reportPresence();
-    const interval = window.setInterval(reportPresence, 20000);
+    const interval = window.setInterval(reportPresence, 30000);
     return () => window.clearInterval(interval);
   }, [user?.id]);
 

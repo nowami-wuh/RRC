@@ -105,7 +105,7 @@ export default function Layout() {
 
   useEffect(() => {
     loadNotifications();
-    const interval = setInterval(loadNotifications, 10000); // refresh every 10 seconds
+    const interval = setInterval(loadNotifications, 60000);
     return () => clearInterval(interval);
   }, [user?.id]);
 

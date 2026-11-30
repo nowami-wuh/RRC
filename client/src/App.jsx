@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, Link, Outlet } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import Layout from './components/Layout';
 import AdminLayout from './components/AdminLayout';
@@ -43,17 +43,40 @@ function LoginRedirect() {
   return <Navigate to={user.role === 'admin' ? '/admin' : '/'} replace />;
 }
 
+function PackageRateRoute() {
+  const { user } = useAuth();
+
+  if (user?.role === 'customer') {
+    return <Layout />;
+  }
+
+  return (
+    <div className="public-rates-shell">
+      <header className="public-rates-header">
+        <Link to="/package-rate" className="public-rates-brand">
+          <img src="/rrc-logo.jpg" alt="" />
+          <span>RRC Lights &amp; Sounds</span>
+        </Link>
+        <Link to="/login" className="public-rates-login">Sign in / Create account</Link>
+      </header>
+      <Outlet />
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginSignup />} />
       <Route path="/admin/login" element={<LoginSignup />} />
+      <Route path="/package-rate" element={<PackageRateRoute />}>
+        <Route index element={<PackageRate />} />
+      </Route>
       <Route path="/" element={<RoleGuard role="customer"><Layout /></RoleGuard>}>
         <Route index element={<HomePage />} />
         <Route path="make-request" element={<MakeRequest />} />
         <Route path="my-requests" element={<MyRequests />} />
         <Route path="chat" element={<ChatPage />} />
-        <Route path="package-rate" element={<PackageRate />} />
         <Route path="my-account" element={<MyAccount />} />
         <Route path="about" element={<AboutPage />} />
       </Route>

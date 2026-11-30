@@ -340,7 +340,7 @@ export default function AdminInquiries() {
     };
 
     refreshPresence();
-    const interval = window.setInterval(refreshPresence, 5000);
+    const interval = window.setInterval(refreshPresence, 30000);
     window.addEventListener('focus', refreshPresence);
 
     return () => {

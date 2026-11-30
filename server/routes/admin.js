@@ -9,8 +9,26 @@ import {
   reserveEquipmentStock,
   releaseEquipmentStock,
 } from '../inventoryHelpers.js';
+import { DEFAULT_DAILY_BOOKING_LIMIT } from '../bookingCapacity.js';
 
 const router = express.Router();
+
+router.patch('/booking-capacity', async (req, res) => {
+  const limit = Number(req.body?.maxBookingsPerDay);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 4294967295) {
+    return res.status(400).json({ error: 'Daily booking limit must be a whole number between 1 and 4,294,967,295.' });
+  }
+
+  try {
+    await execute('UPDATE booking_capacity SET max_bookings_per_day = ? WHERE id = 1', [limit]);
+    const rows = await query('SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 LIMIT 1');
+    res.json({
+      maxBookingsPerDay: Number(rows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT,
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Unable to update daily booking limit.' });
+  }
+});
 
 function formatYMD(dateInput) {
   if (!dateInput) return '';

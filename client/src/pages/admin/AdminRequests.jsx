@@ -1369,6 +1369,12 @@ export default function AdminRequests() {
                         View Details
                       </button>
                     </div>
+                    {booking.additionalRequirements && (
+                      <div className="requirements-preview">
+                        <strong>Customer notes - read before approving</strong>
+                        <span>{booking.additionalRequirements}</span>
+                      </div>
+                    )}
                     <div className="bc-cols">
                       <span>EVENT</span>
                       <span>EVENT DATE</span>
@@ -1472,12 +1478,19 @@ export default function AdminRequests() {
                     <p>Admin package recommendation note: {selectedBooking.booking.packageSuggestionReason}</p>
                   )}
                   {selectedBooking?.booking.rentDuration && <p>{selectedBooking.booking.rentDuration}</p>}
-                  <p id="dRequirements" style={{ display: selectedBooking?.booking.additionalRequirements ? 'block' : 'none' }}>
-                    {selectedBooking?.booking.additionalRequirements ? `Additional Requirements: ${selectedBooking.booking.additionalRequirements}` : '—'}
-                  </p>
                 </div>
               </div>
             </div>
+
+            {selectedBooking?.booking.additionalRequirements && (
+              <section className="customer-requirements-callout" aria-label="Customer additional requirements">
+                <span className="requirements-alert-icon" aria-hidden="true">!</span>
+                <div>
+                  <h3>Customer's Additional Requirements - Please Review</h3>
+                  <p>{selectedBooking.booking.additionalRequirements}</p>
+                </div>
+              </section>
+            )}
 
             {(selectedBooking?.status === 'approved'
               || (selectedBooking?.booking.payment?.status === 'submitted' && selectedBooking?.status !== 'upcoming')) && (

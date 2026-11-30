@@ -1,8 +1,14 @@
 import express from 'express';
-import { execute, parseJson, query, safeJson } from '../db.js';
+import { execute, parseJson, query, safeJson, transaction } from '../db.js';
 import { hasEventEnded } from '../eventStatus.js';
 import { sendAdminNewRequestEmail, sendRequestConfirmationEmail } from '../mailer.js';
 import { parseEquipmentList, validateEquipmentStock, reserveEquipmentStock, releaseEquipmentStock } from '../inventoryHelpers.js';
+import {
+  ACTIVE_BOOKING_STATUSES,
+  DEFAULT_DAILY_BOOKING_LIMIT,
+  getBookingCounts,
+  getBookingDates,
+} from '../bookingCapacity.js';
 
 const router = express.Router();
 
@@ -318,6 +324,21 @@ router.post('/', async (req, res) => {
         return res.status(400).json({ error: 'The booking start and end times must be different.' });
       }
     }
+    const timeOvernight = requestType === 'book'
+      && timeToMinutes(payload.timeEnd) < timeToMinutes(payload.timeStart);
+    let endDate;
+    if (requestType === 'book') {
+      const requestedEndDate = payload.endDate || payload.date;
+      endDate = timeOvernight && requestedEndDate === payload.date
+        ? getNextDateString(payload.date)
+        : requestedEndDate;
+      if (!isCurrentOrFutureDate(endDate)) {
+        return res.status(400).json({ error: 'Please choose today or a future event end date.' });
+      }
+      if (endDate < payload.date) {
+        return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
+      }
+    }
     const deliveryMethod = requestType === 'rent' && payload.deliveryMethod === 'delivery'
       ? 'delivery'
       : 'pickup';
@@ -337,9 +358,7 @@ router.post('/', async (req, res) => {
           : {}),
       } : {}),
       date: payload.date,
-      ...(requestType === 'book'
-        ? { endDate: payload.endDate || (timeToMinutes(payload.timeEnd) < timeToMinutes(payload.timeStart) ? getNextDateString(payload.date) : payload.date) }
-        : {}),
+      ...(requestType === 'book' ? { endDate } : {}),
       timeStart: payload.timeStart,
       timeEnd: payload.timeEnd,
       ...(requestType === 'rent' ? { deliveryMethod } : {}),
@@ -357,25 +376,65 @@ router.post('/', async (req, res) => {
     // 2. Reserve inventory when request is submitted
     await reserveEquipmentStock(equipmentItems);
 
+    const insertRequest = async (connection = null) => {
+      const sql = 'INSERT INTO requests (request_code, customer_public_id, type, status, event_json, package_json, equipment_json, additional_notes, service_agreement_accepted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
+      const params = [
+        requestCode,
+        customerId,
+        requestType,
+        'pending',
+        safeJson(event),
+        payload.package ? safeJson(payload.package) : null,
+        safeJson(payload.equipment || []),
+        payload.additional || null,
+        requestType === 'book' ? 1 : 0,
+      ];
+      return connection ? connection.execute(sql, params) : execute(sql, params);
+    };
+
+    let capacityError = null;
     try {
-      await execute(
-        'INSERT INTO requests (request_code, customer_public_id, type, status, event_json, package_json, equipment_json, additional_notes, service_agreement_accepted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          requestCode,
-          customerId,
-          requestType,
-          'pending',
-          safeJson(event),
-          payload.package ? safeJson(payload.package) : null,
-          safeJson(payload.equipment || []),
-          payload.additional || null,
-          requestType === 'book' ? 1 : 0,
-        ],
-      );
+      if (requestType === 'book') {
+        capacityError = await transaction(async (connection) => {
+          const [capacityRows] = await connection.execute(
+            'SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 FOR UPDATE',
+          );
+          const dailyLimit = Number(capacityRows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT;
+          const [activeBookings] = await connection.execute(
+            `SELECT type, status, event_json FROM requests
+             WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
+            ACTIVE_BOOKING_STATUSES,
+          );
+          const bookingCounts = getBookingCounts(activeBookings);
+          const fullDate = getBookingDates(event)
+            .find((date) => (bookingCounts[date] || 0) >= dailyLimit);
+
+          if (fullDate) {
+            return {
+              date: fullDate,
+              bookingCount: bookingCounts[fullDate] || 0,
+              dailyBookingLimit: dailyLimit,
+            };
+          }
+
+          await insertRequest(connection);
+          return null;
+        });
+      } else {
+        await insertRequest();
+      }
     } catch (dbErr) {
       // Rollback stock reservation if DB insert fails
       await releaseEquipmentStock(equipmentItems).catch(() => {});
       throw dbErr;
+    }
+
+    if (capacityError) {
+      await releaseEquipmentStock(equipmentItems);
+      return res.status(409).json({
+        error: `This date is fully booked (${capacityError.bookingCount}/${capacityError.dailyBookingLimit}). Please choose another date.`,
+        ...capacityError,
+      });
     }
 
     const newRequest = {

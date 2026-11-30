@@ -99,6 +99,17 @@
   font-weight: 700;
 }
 
+.calendar-day.fully-booked {
+  background-color: #f8d7da;
+  color: #842029;
+  font-weight: 700;
+}
+
+.calendar-day.today.fully-booked {
+  background-color: #dc3545;
+  color: white;
+}
+
 .calendar-day.has-event::after {
   content: '';
   position: absolute;
@@ -119,8 +130,24 @@
   color: white;
 }
 
+.calendar-day.selected.fully-booked {
+  background-color: #b02a37;
+  color: white;
+}
+
 .calendar-day.selected.has-event::after {
   background-color: white;
+}
+
+.legend-dot.fully-booked {
+  background-color: #dc3545;
+}
+
+.fully-booked-notice {
+  margin-top: 8px;
+  color: #842029;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .events-section {

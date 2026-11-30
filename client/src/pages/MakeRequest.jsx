@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { createRequest, fetchAboutInfo, fetchInventory, fetchPackages } from '../api/api';
+import { createRequest, fetchAboutInfo, fetchEvents, fetchInventory, fetchPackages } from '../api/api';
 import { formatDisplayDate, timeToMinutes } from '../utils/dateTime';
+import { recommendPackage } from '../utils/packageRecommendation';
 import '../styles/make-request.css';
 
 function generateId(prefix = 'BK') {
@@ -12,7 +13,7 @@ function generateId(prefix = 'BK') {
   return `${prefix}-${random()}${random()}${number}`;
 }
 
-const EMPTY_FORM = { title: '', venue: '', address: '', packageSuggestion: '', pax: '', date: '', timeStart: '', timeEnd: '' };
+const EMPTY_FORM = { title: '', venue: '', address: '', packageSuggestion: '', pax: '', date: '', endDate: '', timeStart: '', timeEnd: '' };
 const DEFAULT_SERVICE_AGREEMENT = 'By submitting a booking request, I confirm that the event details I provided are accurate. I understand that this request is subject to RRC availability and admin approval; submitting it does not confirm the booking. RRC will confirm the package, price, payment schedule, and event arrangements with me. I agree to coordinate with RRC and follow the final agreed terms.';
 
 const MARINDUQUE_LOCATIONS = {
@@ -50,6 +51,24 @@ function getNextDateString(dateValue) {
   ].join('-');
 }
 
+function getDateRange(startDate, endDate) {
+  if (!startDate || !endDate || endDate < startDate) return [];
+  const [year, month, day] = startDate.split('-').map(Number);
+  const [endYear, endMonth, endDay] = endDate.split('-').map(Number);
+  const current = new Date(year, month - 1, day);
+  const end = new Date(endYear, endMonth - 1, endDay);
+  const dates = [];
+  while (current <= end) {
+    dates.push([
+      current.getFullYear(),
+      String(current.getMonth() + 1).padStart(2, '0'),
+      String(current.getDate()).padStart(2, '0'),
+    ].join('-'));
+    current.setDate(current.getDate() + 1);
+  }
+  return dates;
+}
+
 function isOvernightBooking(form) {
   const startMinutes = timeToMinutes(form.timeStart);
   const endMinutes = timeToMinutes(form.timeEnd);
@@ -76,6 +95,10 @@ export default function MakeRequest() {
   const [bookingPackages, setBookingPackages] = useState([]);
   const [bookingPackagesLoading, setBookingPackagesLoading] = useState(true);
   const [bookingPackagesError, setBookingPackagesError] = useState('');
+  const [bookingCountsByDate, setBookingCountsByDate] = useState({});
+  const [dailyBookingLimit, setDailyBookingLimit] = useState(2);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilityError, setAvailabilityError] = useState('');
 
   // Generated IDs
   const [bookingId, setBookingId] = useState(() => generateId('BK'));
@@ -137,6 +160,23 @@ export default function MakeRequest() {
   }, [loadInventory]);
 
   useEffect(() => {
+    let active = true;
+    fetchEvents()
+      .then((data) => {
+        if (!active) return;
+        setBookingCountsByDate(data.bookingCountsByDate || {});
+        setDailyBookingLimit(Number(data.dailyBookingLimit) || 2);
+      })
+      .catch((err) => {
+        if (active) setAvailabilityError(err.message || 'Unable to load booking availability.');
+      })
+      .finally(() => {
+        if (active) setAvailabilityLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     fetchAboutInfo()
       .then((data) => {
         const agreement = data?.about?.service_agreement;
@@ -190,6 +230,11 @@ export default function MakeRequest() {
       return item ? { ...item, qty: selectedEquipment[id] } : null;
     }).filter(Boolean),
     [selectedEquipment, allItems]
+  );
+
+  const packageRecommendation = useMemo(
+    () => recommendPackage(bookingPackages, bookForm.pax),
+    [bookForm.pax, bookingPackages],
   );
 
   const handleToggleEquipment = (item) => {
@@ -272,6 +317,22 @@ export default function MakeRequest() {
       setError('Please choose today or a future event date.');
       return;
     }
+    if (type === 'book' && form.endDate && form.endDate < form.date) {
+      setError('The event end date must be on or after the start date.');
+      return;
+    }
+    if (type === 'book') {
+      const selectedEndDate = form.endDate || form.date;
+      const effectiveEndDate = isOvernightBooking(form) && selectedEndDate === form.date
+        ? getNextDateString(form.date)
+        : selectedEndDate;
+      const fullDate = getDateRange(form.date, effectiveEndDate)
+        .find((date) => (bookingCountsByDate[date] || 0) >= dailyBookingLimit);
+      if (fullDate) {
+        setError(`The event date ${formatDisplayDate(fullDate)} is fully booked. Please choose another date.`);
+        return;
+      }
+    }
     if (type === 'rent' && selectedItems.length === 0) {
       setError('Please select at least one equipment item.');
       return;
@@ -295,6 +356,10 @@ export default function MakeRequest() {
 
     const id = type === 'book' ? bookingId : requestId;
     const overnight = type === 'book' && isOvernightBooking(form);
+    const requestedEndDate = form.endDate || form.date;
+    const endDate = overnight && requestedEndDate === form.date
+      ? getNextDateString(form.date)
+      : requestedEndDate;
     const payload = {
       type,
       id,
@@ -304,7 +369,7 @@ export default function MakeRequest() {
       ...(type === 'rent' ? { deliveryMethod: rentDeliveryMethod } : {}),
       ...(type === 'book' ? { pax: form.pax } : {}),
       date: form.date,
-      ...(overnight ? { endDate: getNextDateString(form.date) } : {}),
+      ...(type === 'book' ? { endDate } : {}),
       address: form.address,
       ...(type === 'book' ? {
         packageSuggestion: form.packageSuggestion,
@@ -382,32 +447,61 @@ export default function MakeRequest() {
       {[
         { label: 'Title of Event', key: 'title', type: 'text' },
         ...(formKey === 'book' ? [{ label: 'No. of Guests', key: 'pax', type: 'number' }] : []),
-        { label: 'Date', key: 'date', type: 'date' },
+        { label: formKey === 'book' ? 'Day Start' : 'Date', key: 'date', type: 'date' },
+        ...(formKey === 'book' ? [{ label: 'Day End', key: 'endDate', type: 'date' }] : []),
         { label: 'Time Start', key: 'timeStart', type: 'time' },
         { label: 'Time End', key: 'timeEnd', type: 'time' },
       ].map(({ label, key, type }) => (
         <div className="field-row" key={key}>
-          <label className="field-label">{label}</label>
+          <label className="field-label" htmlFor={`${formKey}-${key}`}>{label}</label>
           <input
+            id={`${formKey}-${key}`}
             className="field-input"
             type={type}
             value={formValues[key]}
-            min={key === 'date' ? getLocalDateString() : key === 'pax' ? '0' : undefined}
+            min={key === 'date'
+              ? getLocalDateString()
+              : key === 'endDate'
+                ? formValues.date || getLocalDateString()
+                : key === 'pax' ? '0' : undefined}
             step={key === 'pax' ? '1' : undefined}
             inputMode={key === 'pax' ? 'numeric' : undefined}
             onChange={(e) => {
               if (key === 'pax' && !/^\d*$/.test(e.target.value)) return;
-              setForm(prev => ({ ...prev, [key]: e.target.value }));
+              const value = e.target.value;
+              setForm((prev) => ({
+                ...prev,
+                [key]: value,
+                ...(formKey === 'book' && key === 'date'
+                  ? { endDate: value && prev.endDate >= value ? prev.endDate : value }
+                  : {}),
+              }));
             }}
             required
           />
         </div>
       ))}
-      {formKey === 'book' && isOvernightBooking(formValues) && (
-        <div className="field-help">
-          This booking ends on {formatDisplayDate(getNextDateString(formValues.date))} (next day).
-        </div>
-      )}
+      {formKey === 'book' && formValues.date && (() => {
+        const selectedEndDate = formValues.endDate || formValues.date;
+        const effectiveEndDate = isOvernightBooking(formValues) && selectedEndDate === formValues.date
+          ? getNextDateString(formValues.date)
+          : selectedEndDate;
+        const dates = getDateRange(formValues.date, effectiveEndDate);
+        const fullDates = dates.filter((date) => (bookingCountsByDate[date] || 0) >= dailyBookingLimit);
+        return (
+          <div className={`field-help${fullDates.length ? ' booking-capacity-full' : ''}`} role="status">
+            {availabilityLoading
+              ? 'Loading booking availability…'
+              : availabilityError
+                ? 'Availability could not be loaded. We will verify it when you submit.'
+                : fullDates.length
+                  ? `Fully booked: ${fullDates.map(formatDisplayDate).join(', ')}. Please choose another date.`
+                  : effectiveEndDate > formValues.date
+                    ? `This booking runs through ${formatDisplayDate(effectiveEndDate)}.`
+                    : `Bookings per day: ${bookingCountsByDate[formValues.date] || 0}/${dailyBookingLimit}.`}
+          </div>
+        );
+      })()}
       <div className="field-row venue-field-row">
         <label className="field-label" htmlFor={`${formKey}-venue-barangay`}>
           {formKey === 'rent' ? 'Event / Pickup Location' : 'Venue'}
@@ -498,10 +592,104 @@ export default function MakeRequest() {
               <option value="">No preference</option>
               {bookingPackagesLoading && <option disabled>Loading packages...</option>}
               {bookingPackages.map((pkg) => (
-                <option key={pkg.id} value={pkg.name}>{pkg.name.toUpperCase()}</option>
+                <option key={pkg.id} value={pkg.name}>
+                  {pkg.name.toUpperCase()}{pkg.id === packageRecommendation?.pkg.id ? ' (Recommended)' : ''}
+                </option>
               ))}
             </select>
           </div>
+          {(() => {
+            const selectedPackage = bookingPackages.find((pkg) => pkg.name === formValues.packageSuggestion);
+            const packageToShow = selectedPackage || packageRecommendation?.pkg;
+            if (!packageToShow) {
+              return (
+                <div className="package-suggestion-hint">
+                  {formValues.pax
+                    ? 'Package recommendations are unavailable for the current package list.'
+                    : 'Enter the number of guests to see the best-fit package.'}
+                </div>
+              );
+            }
+
+            const isRecommended = packageToShow.id === packageRecommendation?.pkg.id;
+            return (
+              <section className={`package-suggestion-card${isRecommended ? ' recommended' : ''}`}>
+                <div className="package-suggestion-heading">
+                  <div>
+                    <span className="package-suggestion-eyebrow">
+                      {isRecommended
+                        ? formValues.packageSuggestion === packageToShow.name
+                          ? 'Recommended package selected'
+                          : 'Best fit for your guest count'
+                        : 'Selected package details'}
+                    </span>
+                    <h3>{packageToShow.name} - {packageToShow.subtitle}</h3>
+                    {packageToShow.occasion && <p>{packageToShow.occasion}</p>}
+                    {isRecommended && formValues.packageSuggestion !== packageToShow.name && (
+                      <button
+                        type="button"
+                        className="package-select-recommendation"
+                        onClick={() => setForm((previous) => ({
+                          ...previous,
+                          packageSuggestion: packageToShow.name,
+                        }))}
+                      >
+                        Use this package
+                      </button>
+                    )}
+                  </div>
+                  <div className="package-suggestion-price">
+                    <strong>Php {Number(packageToShow.price || 0).toLocaleString('en-PH')}</strong>
+                    {Number(packageToShow.promo) > 0 && (
+                      <span>Promo: Php {Number(packageToShow.promo).toLocaleString('en-PH')}</span>
+                    )}
+                  </div>
+                </div>
+                {packageRecommendation?.exceedsCapacity && isRecommended && (
+                  <p className="package-capacity-warning">
+                    This package lists a capacity of up to {packageRecommendation.capacity} guests. Your event exceeds that; please contact RRC to confirm a suitable setup.
+                  </p>
+                )}
+                {!isRecommended && packageRecommendation && (
+                  <p className="package-recommendation-note">
+                    Best fit for {formValues.pax} guests: {packageRecommendation.pkg.name} (up to {packageRecommendation.capacity} guests).
+                    <button
+                      type="button"
+                      onClick={() => setForm((previous) => ({ ...previous, packageSuggestion: '' }))}
+                    >
+                      Show recommendation
+                    </button>
+                  </p>
+                )}
+                <div className="package-inclusions">
+                  <strong>Included equipment and availability</strong>
+                  {(packageToShow.groups || []).length === 0 ? (
+                    <p>Package equipment details are not listed.</p>
+                  ) : (
+                    packageToShow.groups.map((group) => (
+                      <div className="package-inclusion-group" key={group.category}>
+                        <span>{group.category}</span>
+                        <ul>
+                          {(group.items || []).map((item, index) => (
+                            <li key={`${item.name}-${index}`}>
+                              <span>{item.name}</span>
+                              <span className={item.available === 0 ? 'out-of-stock' : ''}>
+                                {item.qty || 'Included'}
+                                {item.available == null
+                                  ? ' · stock availability not listed'
+                                  : ` · ${item.available} available`}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))
+                  )}
+                </div>
+                {packageToShow.note && <p className="package-suggestion-note">{packageToShow.note}</p>}
+              </section>
+            );
+          })()}
           {bookingPackagesError && (
             <div className="field-help">Package suggestions are temporarily unavailable. You can still submit your request.</div>
           )}

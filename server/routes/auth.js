@@ -109,7 +109,12 @@ async function isUsernameTaken(username, options = { includePending: true }) {
   ];
 
   if (includePending) {
-    queries.push(query('SELECT 1 FROM pending_registrations WHERE username = ? LIMIT 1', [username]));
+    queries.push(options.excludePendingEmail
+      ? query(
+        'SELECT 1 FROM pending_registrations WHERE username = ? AND LOWER(email) <> ? LIMIT 1',
+        [username, String(options.excludePendingEmail).trim().toLowerCase()],
+      )
+      : query('SELECT 1 FROM pending_registrations WHERE username = ? LIMIT 1', [username]));
   }
 
   const [customerRows, adminRows, pendingRows] = await Promise.all(queries);
@@ -399,12 +404,15 @@ router.post('/signup-initiate', async (req, res) => {
   try {
     const bypassVerification = shouldBypassEmailVerification();
 
-    const emailTaken = await isEmailTaken(email, { includePending: !bypassVerification });
+    const emailTaken = await isEmailTaken(email, { includePending: false });
     if (emailTaken) {
       return emailTakenResponse(email, res);
     }
 
-    const usernameTaken = await isUsernameTaken(username, { includePending: !bypassVerification });
+    const usernameTaken = await isUsernameTaken(username, {
+      includePending: !bypassVerification,
+      excludePendingEmail: email,
+    });
     if (usernameTaken) {
       return res.status(409).json({
         error: 'Username is already taken.',
