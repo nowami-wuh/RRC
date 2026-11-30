@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { fetchEvents, fetchRequests } from '../api/api';
 import '../styles/home.css';
-import { formatTime12Hour, formatTimeRange } from '../utils/dateTime';
+import { formatTime12Hour, formatTimeRange, getDateRange } from '../utils/dateTime';
 
 function formatDate(date) {
   const year = date.getFullYear();
@@ -106,8 +106,9 @@ export default function HomePage() {
         // 2. Merge in all visible booking requests into the calendar (public view)
         requests.forEach((req) => {
           if (req.event && req.event.date && isVisibleCalendarRequest(req.status)) {
-            const dateKey = normalizeDate(req.event.date);
-            if (dateKey) {
+            const startDate = normalizeDate(req.event.date);
+            const endDate = normalizeDate(req.event.endDate) || startDate;
+            getDateRange(startDate, endDate).forEach((dateKey) => {
               if (!allEvents[dateKey]) allEvents[dateKey] = [];
 
               const exists = allEvents[dateKey].some((e) => e.bookingId === req.id);
@@ -123,7 +124,7 @@ export default function HomePage() {
                   status: req.status,
                 });
               }
-            }
+            });
           }
         });
 
@@ -249,7 +250,11 @@ export default function HomePage() {
             {error && <p className="no-events-text">{error}</p>}
             {!loading && !selectedDate && <p className="no-events-text">Select a date to view scheduled events.</p>}
             {!loading && selectedDate && selectedEvents.length === 0 && (
-              <p className="no-events-text">No events scheduled for this day.</p>
+              <p className="no-events-text">
+                {(bookingCountsByDate[formatDate(selectedDate)] || 0) >= dailyBookingLimit
+                  ? 'This date is fully booked, but no confirmed event details are available yet.'
+                  : 'No events scheduled for this day.'}
+              </p>
             )}
             {!loading && selectedEvents.map((event, index) => (
               <div key={index} className="event-item">

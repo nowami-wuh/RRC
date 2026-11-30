@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchEvents, fetchAdminRequests, updateAdminBookingLimit } from '../../api/api';
 import '../../styles/admin.css';
-import { formatTime12Hour, formatTimeRange } from '../../utils/dateTime';
+import { formatTime12Hour, formatTimeRange, getDateRange } from '../../utils/dateTime';
 
 function formatDate(date) {
   const year = date.getFullYear();
@@ -105,8 +105,9 @@ export default function AdminDashboard() {
         // 2. Merge in all upcoming/completed/paid requests from requests data
         requests.forEach((req) => {
           if (req.event && req.event.date && isVisibleCalendarRequest(req.status)) {
-            const dateKey = normalizeDate(req.event.date);
-            if (dateKey) {
+            const startDate = normalizeDate(req.event.date);
+            const endDate = normalizeDate(req.event.endDate) || startDate;
+            getDateRange(startDate, endDate).forEach((dateKey) => {
               if (!allEvents[dateKey]) {
                 allEvents[dateKey] = [];
               }
@@ -123,7 +124,7 @@ export default function AdminDashboard() {
                   status: req.status,
                 });
               }
-            }
+            });
           }
         });
 
@@ -328,7 +329,11 @@ export default function AdminDashboard() {
               <div className="no-events">Choose a date with a highlighted dot.</div>
             )}
             {!loading && selectedDate && selectedEvents.length === 0 && (
-              <div className="no-events">No events scheduled for this day</div>
+              <div className="no-events">
+                {(bookingCountsByDate[formatDate(selectedDate)] || 0) >= dailyBookingLimit
+                  ? 'This date is fully booked, but no confirmed event details are available yet.'
+                  : 'No events scheduled for this day'}
+              </div>
             )}
             {!loading &&
               selectedEvents.map((event, index) => (

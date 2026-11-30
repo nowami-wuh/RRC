@@ -34,6 +34,38 @@ export function timeToMinutes(value) {
   return parseTime(value);
 }
 
+export function getDateRange(startValue, endValue = startValue) {
+  const parseDate = (value) => {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+
+    const [, year, month, day] = match;
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    if (
+      date.getUTCFullYear() !== Number(year)
+      || date.getUTCMonth() !== Number(month) - 1
+      || date.getUTCDate() !== Number(day)
+    ) {
+      return null;
+    }
+    return date;
+  };
+
+  const start = parseDate(startValue);
+  const end = parseDate(endValue);
+  if (!start || !end || start > end) return [];
+
+  const dates = [];
+  for (const date = new Date(start); date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+    dates.push([
+      date.getUTCFullYear(),
+      String(date.getUTCMonth() + 1).padStart(2, '0'),
+      String(date.getUTCDate()).padStart(2, '0'),
+    ].join('-'));
+  }
+  return dates;
+}
+
 function formatSingleDate(value) {
   const text = String(value || '').trim();
   if (!text) return '';
