@@ -317,7 +317,7 @@ export default function MakeRequest() {
       setError('Please choose today or a future event date.');
       return;
     }
-    if (type === 'book' && form.endDate && form.endDate < form.date) {
+    if (form.endDate && form.endDate < form.date) {
       setError('The event end date must be on or after the start date.');
       return;
     }
@@ -369,7 +369,7 @@ export default function MakeRequest() {
       ...(type === 'rent' ? { deliveryMethod: rentDeliveryMethod } : {}),
       ...(type === 'book' ? { pax: form.pax } : {}),
       date: form.date,
-      ...(type === 'book' ? { endDate } : {}),
+      endDate,
       address: form.address,
       ...(type === 'book' ? {
         packageSuggestion: form.packageSuggestion,
@@ -447,8 +447,8 @@ export default function MakeRequest() {
       {[
         { label: 'Title of Event', key: 'title', type: 'text' },
         ...(formKey === 'book' ? [{ label: 'No. of Guests', key: 'pax', type: 'number' }] : []),
-        { label: formKey === 'book' ? 'Day Start' : 'Date', key: 'date', type: 'date' },
-        ...(formKey === 'book' ? [{ label: 'Day End', key: 'endDate', type: 'date' }] : []),
+        { label: formKey === 'book' ? 'Day Start' : 'Rental Start Date', key: 'date', type: 'date' },
+        { label: formKey === 'book' ? 'Day End' : 'Rental End Date', key: 'endDate', type: 'date' },
         { label: 'Time Start', key: 'timeStart', type: 'time' },
         { label: 'Time End', key: 'timeEnd', type: 'time' },
       ].map(({ label, key, type }) => (
@@ -472,7 +472,7 @@ export default function MakeRequest() {
               setForm((prev) => ({
                 ...prev,
                 [key]: value,
-                ...(formKey === 'book' && key === 'date'
+                ...(key === 'date'
                   ? { endDate: value && prev.endDate >= value ? prev.endDate : value }
                   : {}),
               }));

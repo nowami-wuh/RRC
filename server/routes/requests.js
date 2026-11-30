@@ -326,18 +326,15 @@ router.post('/', async (req, res) => {
     }
     const timeOvernight = requestType === 'book'
       && timeToMinutes(payload.timeEnd) < timeToMinutes(payload.timeStart);
-    let endDate;
-    if (requestType === 'book') {
-      const requestedEndDate = payload.endDate || payload.date;
-      endDate = timeOvernight && requestedEndDate === payload.date
-        ? getNextDateString(payload.date)
-        : requestedEndDate;
-      if (!isCurrentOrFutureDate(endDate)) {
-        return res.status(400).json({ error: 'Please choose today or a future event end date.' });
-      }
-      if (endDate < payload.date) {
-        return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
-      }
+    const requestedEndDate = payload.endDate || payload.date;
+    const endDate = timeOvernight && requestedEndDate === payload.date
+      ? getNextDateString(payload.date)
+      : requestedEndDate;
+    if (!isCurrentOrFutureDate(endDate)) {
+      return res.status(400).json({ error: 'Please choose today or a future event end date.' });
+    }
+    if (endDate < payload.date) {
+      return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
     }
     const deliveryMethod = requestType === 'rent' && payload.deliveryMethod === 'delivery'
       ? 'delivery'
@@ -358,7 +355,7 @@ router.post('/', async (req, res) => {
           : {}),
       } : {}),
       date: payload.date,
-      ...(requestType === 'book' ? { endDate } : {}),
+      endDate,
       timeStart: payload.timeStart,
       timeEnd: payload.timeEnd,
       ...(requestType === 'rent' ? { deliveryMethod } : {}),
