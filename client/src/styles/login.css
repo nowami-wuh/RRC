@@ -99,16 +99,32 @@
 }
 
 .login-rates-link {
-  margin-top: 12px;
-  color: #1E3F9E;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 50px;
+  margin-top: 16px;
+  padding: 12px 24px;
+  border-radius: 8px;
+  background-color: #1E3F9E;
+  color: #FFFFFF;
   font-family: 'Garet Heavy', sans-serif;
-  font-size: 15px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-size: 16px;
+  text-align: center;
+  text-decoration: none;
+  box-shadow: 0 4px 10px rgba(30, 63, 158, 0.24);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 
 .login-rates-link:hover {
-  color: #254d84;
+  background-color: #17357E;
+  box-shadow: 0 6px 14px rgba(30, 63, 158, 0.3);
+  transform: translateY(-2px);
+}
+
+.login-rates-link:focus-visible {
+  outline: 3px solid #38629B;
+  outline-offset: 4px;
 }
 
 .right-panel {
