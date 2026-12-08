@@ -854,6 +854,19 @@
   background: var(--dark-blue);
   color: white;
 }
+.action-btn.edit-request-btn {
+  background: #eaf0fb;
+  border: 1.5px solid var(--dark-blue);
+  color: var(--dark-blue);
+}
+.action-btn.edit-request-btn:hover {
+  background: var(--dark-blue);
+  color: white;
+}
+.admin-request-message {
+  border-color: #9db8e4;
+  background: #f3f7ff;
+}
 
 /* ── Cancel Confirm Modal ─────────────────────────────────── */
 .mr-modal-overlay {

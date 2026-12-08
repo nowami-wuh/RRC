@@ -70,6 +70,13 @@ export function signupInitiate(username, email, contact, password) {
   });
 }
 
+export function signupResend(email) {
+  return request('/auth/signup-resend', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
 export function signupVerify(email, code) {
   return request('/auth/signup-verify', {
     method: 'POST',
@@ -97,10 +104,11 @@ export function fetchRequests(customerId) {
   return request(customerId ? `/requests?customerId=${encodeURIComponent(customerId)}` : '/requests');
 }
 
-export function fetchInventory(startDate, endDate = startDate) {
+export function fetchInventory(startDate, endDate = startDate, excludeRequestCode = '') {
   const params = new URLSearchParams();
   if (startDate) params.set('startDate', startDate);
   if (endDate) params.set('endDate', endDate);
+  if (excludeRequestCode) params.set('excludeRequestCode', excludeRequestCode);
   const query = params.toString();
   return request(`/requests/inventory${query ? `?${query}` : ''}`);
 }
@@ -108,6 +116,13 @@ export function fetchInventory(startDate, endDate = startDate) {
 export function createRequest(payload) {
   return request('/requests', {
     method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateRequest(requestCode, payload) {
+  return request(`/requests/${encodeURIComponent(requestCode)}`, {
+    method: 'PATCH',
     body: JSON.stringify(payload),
   });
 }

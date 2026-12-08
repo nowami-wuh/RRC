@@ -468,7 +468,10 @@ export default function AdminRequests() {
             eventData: req.event || {},
             packageSuggestion: req.event?.packageSuggestion || '',
             packageSuggestionReason: req.event?.packageSuggestionReason || '',
-            package: getPackageCode(req.package?.name) || null,
+            package: getPackageCode(req.package?.name)
+              || getPackageCode(req.event?.packageSuggestion)
+              || null,
+            adminMessage: req.event?.adminMessage || '',
             equipment: req.equipment || {},
             billing: req.billing || {},
             payment: req.payment || null,
@@ -901,7 +904,9 @@ export default function AdminRequests() {
     }
 
     if (!nextEquipment[cat]) nextEquipment[cat] = [];
+    const inventoryItem = getInventoryItem(name);
     nextEquipment[cat].push({
+      ...(inventoryItem?.id ? { id: inventoryItem.id } : {}),
       name,
       qty: 1,
       unit: 'item',
@@ -961,6 +966,7 @@ export default function AdminRequests() {
           event: {
             ...(booking.eventData || {}),
             packageSuggestionReason,
+            adminMessage: booking.adminMessage || '',
           },
           packageSuggestionReason,
           equipment: cloneData(currentEquipment),
@@ -1032,8 +1038,28 @@ export default function AdminRequests() {
     );
   };
 
+  const savePostEventCharges = async () => {
+    if (!selectedBooking || !['upcoming', 'completed'].includes(selectedBooking.status)) return;
+    const currentBilling = selectedBooking.booking.billing || {};
+    const total = billingBreakdown.total;
+    const downpayment = Number(currentBilling.downpayment || currentBilling.downpaymentAmount) || 0;
+    const billing = {
+      ...currentBilling,
+      additionalCharges: billingBreakdown.additionalCharges,
+      total,
+      remainingBalance: Math.max(0, total - downpayment),
+    };
+    try {
+      await updateAdminRequest(selectedBooking.booking.id, { billing });
+      updateBooking(selectedBooking.booking.id, (booking) => ({ ...booking, billing }));
+      showToastMessage(`Updated bill for ${selectedBooking.booking.id}; the client has been notified.`);
+    } catch (error) {
+      showToastMessage(error.message || 'Unable to save the updated bill.', true);
+    }
+  };
+
   const markEventAsPaid = () => {
-    if (!selectedBooking || selectedBooking.status !== 'upcoming') return;
+    if (!selectedBooking || !['upcoming', 'completed'].includes(selectedBooking.status)) return;
     openConfirm(
       'Mark Event Fully Paid',
       `Confirm that the full event amount for booking ${selectedBooking.booking.id} has been paid? This records the remaining balance as paid.`,
@@ -1044,6 +1070,7 @@ export default function AdminRequests() {
           billing: {
             ...currentBilling,
             total,
+            additionalCharges: billingBreakdown.additionalCharges,
             totalPaid: total,
             remainingBalance: 0,
             paymentStatus: 'paid',
@@ -1110,7 +1137,15 @@ export default function AdminRequests() {
       group.category,
       (group.items || []).map((item) => {
         const parts = String(item.qty || '1 pc').split(' ');
-        return { name: item.name, qty: Number(parts[0]) || 1, unit: parts.slice(1).join(' ') || 'pc' };
+        const inventoryItem = getInventoryItem(item.name);
+        return {
+          ...(item.inventoryId || item.id || inventoryItem?.id
+            ? { id: item.inventoryId || item.id || inventoryItem.id }
+            : {}),
+          name: item.name,
+          qty: Number(parts[0]) || 1,
+          unit: parts.slice(1).join(' ') || 'pc',
+        };
       }),
     ]));
   };
@@ -1642,6 +1677,25 @@ export default function AdminRequests() {
                     />
                   </div>
                 )}
+                {isEditable && (
+                  <div className="package-decision-reason">
+                    <label className="m-label" htmlFor="admin-client-message">
+                      Update for client (unavailable items or proposed substitute)
+                    </label>
+                    <textarea
+                      id="admin-client-message"
+                      className="m-input m-textarea"
+                      rows="3"
+                      placeholder="Explain any unavailable item and the substitute you can provide."
+                      value={selectedBooking.booking.adminMessage || ''}
+                      onChange={(event) => updateBooking(selectedBooking.booking.id, (booking) => ({
+                        ...booking,
+                        adminMessage: event.target.value,
+                      }))}
+                    />
+                    <p className="m-hint">This message will appear on the client's request when you approve it.</p>
+                  </div>
+                )}
 
                 <div className="equip-table">
                   <div className="equip-header">
@@ -1776,10 +1830,18 @@ export default function AdminRequests() {
                   </div>
                   <div className="billing-row billing-row-details">
                     <div className="billing-row-copy">
-                      <span className="billing-label">Additional Charges</span>
-                      <span className="billing-detail">Other agreed fees</span>
+                      <span className="billing-label">
+                        {['upcoming', 'completed'].includes(selectedBooking.status) ? 'Post-event Charges' : 'Additional Charges'}
+                      </span>
+                      <span className="billing-detail">
+                        {['upcoming', 'completed'].includes(selectedBooking.status)
+                          ? 'Agreed charges added after the event'
+                          : 'Other agreed fees'}
+                      </span>
                     </div>
-                    {selectedBooking.status === 'pending' ? (
+                    {selectedBooking.status === 'pending'
+                      || (['upcoming', 'completed'].includes(selectedBooking.status)
+                        && !selectedBooking.booking.billing?.fullyPaid) ? (
                       <input
                         type="number"
                         min="0"
@@ -1798,6 +1860,14 @@ export default function AdminRequests() {
                       <span className="billing-val">{peso(billingBreakdown.additionalCharges)}</span>
                     )}
                   </div>
+                  {['upcoming', 'completed'].includes(selectedBooking.status)
+                    && !selectedBooking.booking.billing?.fullyPaid
+                    && billingBreakdown.additionalCharges !== (Number(selectedBooking.booking.billing?.additionalCharges) || 0)
+                    && (
+                      <button type="button" className="btn-save-bill" onClick={savePostEventCharges}>
+                        Save updated bill and notify client
+                      </button>
+                    )}
                   {billingBreakdown.durationExtensionFee > 0 && (
                     <div className="billing-row billing-row-details">
                       <div className="billing-row-copy">
@@ -1835,7 +1905,8 @@ export default function AdminRequests() {
                     {selectedBooking.status === 'approved' && (
                       <button className="btn-mark-paid" onClick={markAsPaid}>Mark as Paid</button>
                     )}
-                    {selectedBooking.status === 'upcoming' && !selectedBooking.booking.billing?.fullyPaid && (
+                    {['upcoming', 'completed'].includes(selectedBooking.status)
+                      && !selectedBooking.booking.billing?.fullyPaid && (
                       <button className="btn-mark-paid" onClick={markEventAsPaid}>Mark Event Fully Paid</button>
                     )}
                   </div>

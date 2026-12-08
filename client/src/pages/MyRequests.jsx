@@ -429,7 +429,7 @@ function BillingSection({ billing, pkg, status, payment, onSendReceipt }) {
 
 // ── Request Card ─────────────────────────────────────────────────────────────────
 
-function RequestCard({ req, isExpanded, isHighlighted, onToggle, onCancel, onNavigate }) {
+function RequestCard({ req, isExpanded, isHighlighted, onToggle, onCancel, onEdit, onNavigate }) {
   const tabKey = getTabKey(req.status);
   const ev = req.event || {};
   const rentItems = req.type === 'rent' ? getRentItems(req.equipment) : [];
@@ -534,6 +534,11 @@ function RequestCard({ req, isExpanded, isHighlighted, onToggle, onCancel, onNav
               {ev.packageSuggestionReason && (
                 <div>Admin recommendation note: {ev.packageSuggestionReason}</div>
               )}
+            </div>
+          )}
+          {ev.adminMessage && (
+            <div className="package-preference-note admin-request-message">
+              <strong>Update from RRC:</strong> {ev.adminMessage}
             </div>
           )}
 
@@ -668,6 +673,14 @@ function RequestCard({ req, isExpanded, isHighlighted, onToggle, onCancel, onNav
 
           {/* Footer Actions */}
           <div className="card-footer">
+            {isPending && (
+              <button
+                className="action-btn edit-request-btn"
+                onClick={() => onEdit(req)}
+              >
+                Edit Pending Request
+              </button>
+            )}
             <button
               className="action-btn chat-btn"
               onClick={() => onNavigate('/chat')}
@@ -850,6 +863,10 @@ export default function MyRequests() {
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
+  const handleEditRequest = (req) => {
+    navigate('/make-request', { state: { editRequest: req } });
+  };
+
   const openReceiptModal = (req) => {
     setReceiptModal(req);
     setReceiptPreview('');
@@ -982,6 +999,7 @@ export default function MyRequests() {
                 isHighlighted={isHighlighted}
                 onToggle={() => toggleExpand(req.id)}
                 onCancel={openCancelModal}
+                onEdit={handleEditRequest}
                 onNavigate={(target, req) => target === 'receipt' ? openReceiptModal(req) : navigate(target)}
               />
             </div>

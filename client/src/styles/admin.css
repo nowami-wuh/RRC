@@ -4840,21 +4840,26 @@ body {
 .requests-admin-page .equip-divider { border: none; border-top: 1px solid #eee; margin: 6px 0; }
 .requests-admin-page .add-equip-btn {
     align-self: flex-start;
-    background: none;
-    border: none;
-    color: var(--text-gray);
-    font-family: 'Garet', sans-serif;
+    background: #eaf0fb;
+    border: 1px solid #aebfe0;
+    color: var(--dark-blue);
+    font-family: 'Garet Heavy', sans-serif;
     font-size: 14px;
     cursor: pointer;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 4px;
-    transition: color 0.2s;
+    gap: 9px;
+    padding: 9px 14px;
+    border-radius: 7px;
+    transition: background 0.2s, color 0.2s, box-shadow 0.2s;
 }
-.requests-admin-page .add-equip-btn:hover { color: var(--dark-blue); }
-.requests-admin-page .add-equip-btn em { font-style: italic; }
-.requests-admin-page .add-equip-btn span { font-size: 16px; }
+.requests-admin-page .add-equip-btn:hover {
+    background: var(--dark-blue);
+    color: white;
+    box-shadow: 0 2px 8px rgba(0, 0, 60, 0.16);
+}
+.requests-admin-page .add-equip-btn em { font-style: normal; }
+.requests-admin-page .add-equip-btn span { font-size: 18px; }
 .requests-admin-page .operator-flag { color: var(--dark-blue); font-weight: 900; margin-left: 2px; }
 .requests-admin-page .operator-note {
     font-size: 12px;
@@ -4952,6 +4957,21 @@ body {
     text-align: right;
     font-family: 'Garet', sans-serif;
     font-size: 13px;
+}
+.requests-admin-page .btn-save-bill {
+    display: block;
+    margin: 10px 0 4px auto;
+    padding: 9px 14px;
+    border: 1px solid #aebfe0;
+    border-radius: 7px;
+    background: #eaf0fb;
+    color: var(--dark-blue);
+    font: 700 12px 'Garet Heavy', sans-serif;
+    cursor: pointer;
+}
+.requests-admin-page .btn-save-bill:hover {
+    background: var(--dark-blue);
+    color: white;
 }
 .requests-admin-page .billing-divider { border: none; border-top: 1.5px solid #ddd; margin: 4px 0; }
 .requests-admin-page .total-row { font-size: 16px; }

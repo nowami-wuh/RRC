@@ -37,3 +37,28 @@ for (const type of ['book', 'rent']) {
     });
   });
 }
+
+test('request edits require an authenticated customer', async (t) => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/requests', requestRoutes);
+
+  const server = await new Promise((resolve) => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  }));
+
+  const { port } = server.address();
+  const response = await fetch(`http://127.0.0.1:${port}/api/requests/RQ-TEST`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: { title: 'Updated event' } }),
+  });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: 'Only customers may edit their own pending requests.',
+  });
+});

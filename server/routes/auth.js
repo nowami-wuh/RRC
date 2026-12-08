@@ -463,6 +463,39 @@ router.post('/signup-initiate', async (req, res) => {
   }
 });
 
+router.post('/signup-resend', async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ error: 'A valid email address is required.' });
+  }
+
+  try {
+    const rows = await query(
+      'SELECT email, created_at FROM pending_registrations WHERE email = ? LIMIT 1',
+      [email],
+    );
+    if (!rows[0]) {
+      return res.json({ success: true, message: 'If a pending registration exists, a new code will be sent.' });
+    }
+
+    const lastSentAt = new Date(rows[0].created_at).getTime();
+    if (Number.isFinite(lastSentAt) && Date.now() - lastSentAt < 60_000) {
+      return res.status(429).json({ error: 'Please wait before requesting another verification code.' });
+    }
+
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    await execute(
+      'UPDATE pending_registrations SET code = ?, created_at = CURRENT_TIMESTAMP WHERE email = ?',
+      [code, email],
+    );
+    await dispatchVerificationEmail(email, code);
+    return res.json({ success: true, message: 'A new verification code was sent to your email.' });
+  } catch (error) {
+    console.error('Signup verification resend failed:', error);
+    return res.status(500).json({ error: 'Unable to resend the verification code. Please try again.' });
+  }
+});
+
 router.post('/signup-verify', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const code = String(req.body.code || '').trim();

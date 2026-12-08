@@ -300,18 +300,17 @@ router.patch('/requests/:requestCode', async (req, res) => {
       } catch (valErr) {
         return res.status(400).json({ error: valErr.message });
       }
-      await reserveEquipmentStock(newEquipment);
+      await reserveEquipmentStock(newEquipment, inventoryDateRange, requestCode);
     } else if (oldIsActive && newIsActive && equipment !== undefined) {
       // Active request with modified equipment -> Re-calculate reservation
       await releaseEquipmentStock(oldEquipment);
       try {
         await validateEquipmentStock(newEquipment, inventoryDateRange, requestCode);
+        await reserveEquipmentStock(newEquipment, inventoryDateRange, requestCode);
       } catch (valErr) {
-        // Rollback old equipment reservation if validation fails
-        await reserveEquipmentStock(oldEquipment).catch(() => {});
-        return res.status(400).json({ error: valErr.message });
+        await reserveEquipmentStock(oldEquipment, inventoryDateRange, requestCode);
+        return res.status(/insufficient stock/i.test(valErr.message) ? 409 : 400).json({ error: valErr.message });
       }
-      await reserveEquipmentStock(newEquipment);
     }
 
     const updates = [];
@@ -387,6 +386,26 @@ router.patch('/requests/:requestCode', async (req, res) => {
         );
       } catch (notifErr) {
         console.error('Failed to insert notification:', notifErr.message);
+      }
+    }
+
+    const hasBillChanged = billing !== undefined && (
+      Number(nextBilling?.additionalCharges || 0) !== Number(currentBilling?.additionalCharges || 0)
+      || Number(nextBilling?.total || 0) !== Number(currentBilling?.total || 0)
+    );
+    if (hasBillChanged && status === undefined && rows[0]?.customer_public_id) {
+      try {
+        await execute(
+          'INSERT INTO notifications (customer_public_id, request_code, type, message) VALUES (?, ?, ?, ?)',
+          [
+            rows[0].customer_public_id,
+            requestCode,
+            'billing_update',
+            `The bill for request ${requestCode} has been updated. Review the additional charges and remaining balance.`,
+          ],
+        );
+      } catch (notifErr) {
+        console.error('Failed to insert billing notification:', notifErr.message);
       }
     }
 

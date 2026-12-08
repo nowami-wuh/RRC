@@ -283,6 +283,7 @@ async function main() {
 
   await checkValidationResponse(apiBase, 'POST /api/auth/signup validation', '/api/auth/signup', {}, 400);
   await checkValidationResponse(apiBase, 'POST /api/auth/signup-initiate validation', '/api/auth/signup-initiate', {}, 400);
+  await checkValidationResponse(apiBase, 'POST /api/auth/signup-resend validation', '/api/auth/signup-resend', {}, 400);
   await checkValidationResponse(apiBase, 'POST /api/auth/signup-verify validation', '/api/auth/signup-verify', {}, 400);
   await checkValidationResponse(apiBase, 'POST /api/auth/reset-initiate validation', '/api/auth/reset-initiate', {}, 400);
   await checkValidationResponse(apiBase, 'POST /api/auth/reset-verify validation', '/api/auth/reset-verify', {}, 400);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { createRequest, fetchAboutInfo, fetchEvents, fetchInventory, fetchPackages } from '../api/api';
+import { createRequest, fetchAboutInfo, fetchEvents, fetchInventory, fetchPackages, updateRequest } from '../api/api';
 import { formatDisplayDate, timeToMinutes } from '../utils/dateTime';
 import { getPackagesForGuestCount, recommendPackage } from '../utils/packageRecommendation';
 import { getPackageAvailability } from '../utils/packageAvailability';
@@ -79,31 +79,111 @@ function isOvernightBooking(form) {
 
 function readRequestDraft(userId) {
   try {
-    return JSON.parse(sessionStorage.getItem(`${REQUEST_DRAFT_PREFIX}${userId || 'guest'}`) || 'null');
+    const key = `${REQUEST_DRAFT_PREFIX}${userId || 'guest'}`;
+    const saved = localStorage.getItem(key) || sessionStorage.getItem(key);
+    return JSON.parse(saved || 'null');
   } catch {
     return null;
   }
 }
 
+function removeRequestDraft(userId) {
+  const key = `${REQUEST_DRAFT_PREFIX}${userId || 'guest'}`;
+  try {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+  } catch (draftError) {
+    console.error('Unable to clear the request form draft:', draftError);
+  }
+}
+
+function getSavedVenueLocation(venue) {
+  const parts = String(venue || '').split(',').map((part) => part.trim());
+  const city = Object.keys(MARINDUQUE_LOCATIONS).find((name) =>
+    normalizeLocation(name) === normalizeLocation(parts[parts.length - 1]),
+  ) || '';
+  return {
+    city,
+    barangay: city ? findBarangay(city, parts.slice(0, -1).join(', ')) || '' : '',
+  };
+}
+
+function getSelectedEquipmentMap(equipment) {
+  const items = Array.isArray(equipment)
+    ? equipment
+    : equipment && typeof equipment === 'object'
+      ? Object.values(equipment).flatMap((group) => Array.isArray(group) ? group : [])
+      : [];
+  return items.reduce((selected, item) => {
+    const id = item?.id || item?.itemCode || item?.item_code || item?.code;
+    const quantity = Number.parseInt(item?.qty ?? item?.quantity ?? 1, 10);
+    if (id && quantity > 0) selected[String(id)] = quantity;
+    return selected;
+  }, {});
+}
+
 export default function MakeRequest() {
   const { user } = useAuth();
+  const location = useLocation();
   const navigate = useNavigate();
+  const editingRequest = location.state?.editRequest || null;
   const [requestDraft] = useState(() => readRequestDraft(user?.id));
+  const savedEditRequestId = editingRequest?.id || requestDraft?.editRequestId || '';
+  const savedEditRequestType = editingRequest?.type || requestDraft?.editRequestType || '';
+  const editingEvent = editingRequest?.event || {};
 
   // Tab flip
-  const [activeTab, setActiveTab] = useState(requestDraft?.activeTab || 'book'); // 'book' | 'rent'
+  const [activeTab, setActiveTab] = useState(editingRequest?.type || requestDraft?.activeTab || 'book');
 
   // Form state (shared event fields)
-  const [bookForm, setBookForm] = useState(requestDraft?.bookForm || EMPTY_FORM);
-  const [rentForm, setRentForm] = useState(requestDraft?.rentForm || EMPTY_FORM);
+  const [bookForm, setBookForm] = useState(() => editingRequest?.type === 'book'
+    ? {
+      ...EMPTY_FORM,
+      title: editingEvent.title || '',
+      venue: editingEvent.venue || '',
+      address: editingEvent.address || '',
+      packageSuggestion: editingEvent.packageSuggestion || '',
+      pax: String(editingEvent.pax ?? ''),
+      date: editingEvent.date || '',
+      endDate: editingEvent.endDate || '',
+      timeStart: editingEvent.timeStart || '',
+      timeEnd: editingEvent.timeEnd || '',
+    }
+    : requestDraft?.bookForm || EMPTY_FORM);
+  const [rentForm, setRentForm] = useState(() => editingRequest?.type === 'rent'
+    ? {
+      ...EMPTY_FORM,
+      title: editingEvent.title || '',
+      venue: editingEvent.venue || '',
+      address: editingEvent.address || '',
+      date: editingEvent.date || '',
+      endDate: editingEvent.endDate || '',
+      timeStart: editingEvent.timeStart || '',
+      timeEnd: editingEvent.timeEnd || '',
+    }
+    : requestDraft?.rentForm || EMPTY_FORM);
   const [venueLocation, setVenueLocation] = useState({
-    book: requestDraft?.venueLocation?.book || { city: '', barangay: '' },
-    rent: requestDraft?.venueLocation?.rent || { city: '', barangay: '' },
+    book: editingRequest?.type === 'book'
+      ? getSavedVenueLocation(editingEvent.venue)
+      : requestDraft?.venueLocation?.book || { city: '', barangay: '' },
+    rent: editingRequest?.type === 'rent'
+      ? getSavedVenueLocation(editingEvent.venue)
+      : requestDraft?.venueLocation?.rent || { city: '', barangay: '' },
   });
-  const [bookAdditional, setBookAdditional] = useState(requestDraft?.bookAdditional || '');
-  const [rentAdditional, setRentAdditional] = useState(requestDraft?.rentAdditional || '');
-  const [rentDeliveryMethod, setRentDeliveryMethod] = useState(requestDraft?.rentDeliveryMethod || 'pickup');
+  const [bookAdditional, setBookAdditional] = useState(() => editingRequest?.type === 'book'
+    ? editingRequest.additional || ''
+    : requestDraft?.bookAdditional || '');
+  const [rentAdditional, setRentAdditional] = useState(() => editingRequest?.type === 'rent'
+    ? editingRequest.additional || ''
+    : requestDraft?.rentAdditional || '');
+  const [rentDeliveryMethod, setRentDeliveryMethod] = useState(
+    editingEvent.deliveryMethod || requestDraft?.rentDeliveryMethod || 'pickup',
+  );
   const [bookingPackages, setBookingPackages] = useState([]);
+  const [pricingCatalog, setPricingCatalog] = useState([]);
+  const [packageManuallySelected, setPackageManuallySelected] = useState(
+    Boolean(editingEvent.packageSuggestion || requestDraft?.packageManuallySelected),
+  );
   const [bookingPackagesLoading, setBookingPackagesLoading] = useState(true);
   const [bookingPackagesError, setBookingPackagesError] = useState('');
   const [bookingCountsByDate, setBookingCountsByDate] = useState({});
@@ -112,8 +192,14 @@ export default function MakeRequest() {
   const [availabilityError, setAvailabilityError] = useState('');
 
   // Generated IDs
-  const [bookingId, setBookingId] = useState(() => requestDraft?.bookingId || generateId('BK'));
-  const [requestId, setRequestId] = useState(() => requestDraft?.requestId || generateId('RQ'));
+  const [bookingId, setBookingId] = useState(() => editingRequest?.type === 'book'
+    ? editingRequest.id
+    : requestDraft?.bookingId || generateId('BK'));
+  const [requestId, setRequestId] = useState(() => editingRequest?.type === 'rent'
+    ? editingRequest.id
+    : requestDraft?.requestId || generateId('RQ'));
+  const [editRequestId, setEditRequestId] = useState(savedEditRequestId);
+  const [editRequestType, setEditRequestType] = useState(savedEditRequestType);
 
   // Inventory
   const [inventoryGroups, setInventoryGroups] = useState([]);
@@ -121,7 +207,9 @@ export default function MakeRequest() {
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [inventoryError, setInventoryError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedEquipment, setSelectedEquipment] = useState(requestDraft?.selectedEquipment || {});
+  const [selectedEquipment, setSelectedEquipment] = useState(() => editingRequest
+    ? getSelectedEquipmentMap(editingRequest.equipment)
+    : requestDraft?.selectedEquipment || {});
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState({});
 
@@ -137,7 +225,8 @@ export default function MakeRequest() {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(`${REQUEST_DRAFT_PREFIX}${user?.id || 'guest'}`, JSON.stringify({
+      const key = `${REQUEST_DRAFT_PREFIX}${user?.id || 'guest'}`;
+      localStorage.setItem(key, JSON.stringify({
         activeTab,
         bookForm,
         rentForm,
@@ -148,7 +237,11 @@ export default function MakeRequest() {
         bookingId,
         requestId,
         selectedEquipment,
+        packageManuallySelected,
+        editRequestId,
+        editRequestType,
       }));
+      sessionStorage.removeItem(key);
     } catch (draftError) {
       console.error('Unable to save the request form draft:', draftError);
     }
@@ -157,6 +250,9 @@ export default function MakeRequest() {
     bookAdditional,
     bookForm,
     bookingId,
+    packageManuallySelected,
+    editRequestId,
+    editRequestType,
     rentAdditional,
     rentDeliveryMethod,
     rentForm,
@@ -174,7 +270,7 @@ export default function MakeRequest() {
     try {
       const startDate = rentForm.date;
       const endDate = rentForm.endDate || rentForm.date;
-      const data = await fetchInventory(startDate, endDate);
+      const data = await fetchInventory(startDate, endDate, editRequestId);
       if (requestId !== inventoryRequestId.current) return;
       const grouped = {};
       (Array.isArray(data?.items) ? data.items : []).forEach((item) => {
@@ -203,7 +299,7 @@ export default function MakeRequest() {
     } finally {
       if (requestId === inventoryRequestId.current) setInventoryLoading(false);
     }
-  }, [rentForm.date, rentForm.endDate]);
+  }, [editRequestId, rentForm.date, rentForm.endDate]);
 
   useEffect(() => {
     loadInventory();
@@ -246,6 +342,7 @@ export default function MakeRequest() {
       .then((data) => {
         if (active) {
           const packages = Array.isArray(data?.packages) ? data.packages : [];
+          setPricingCatalog(packages);
           setBookingPackages(packages
             .filter((item) => String(item.section || '').toLowerCase() === 'cosupplier'));
         }
@@ -283,6 +380,21 @@ export default function MakeRequest() {
     }).filter(Boolean),
     [selectedEquipment, allItems]
   );
+  const rentalEstimate = useMemo(() => {
+    const equipmentPrices = pricingCatalog.filter((item) =>
+      ['equipment', 'effects'].includes(String(item.section || '').toLowerCase()),
+    );
+    return selectedItems.reduce((estimate, item) => {
+      const match = equipmentPrices.find((price) =>
+        String(price.name || '').trim().toLowerCase() === String(item.name || '').trim().toLowerCase(),
+      );
+      if (!match) return { ...estimate, unpricedItems: estimate.unpricedItems + 1 };
+      return {
+        total: estimate.total + (Number(match.price) || 0) * item.qty,
+        unpricedItems: estimate.unpricedItems,
+      };
+    }, { total: 0, unpricedItems: 0 });
+  }, [pricingCatalog, selectedItems]);
 
   const packageRecommendation = useMemo(
     () => recommendPackage(
@@ -295,6 +407,69 @@ export default function MakeRequest() {
     () => getPackagesForGuestCount(bookingPackages, bookForm.pax),
     [bookForm.pax, bookingPackages],
   );
+
+  useEffect(() => {
+    if (!packageRecommendation) return;
+    if (packageRecommendation.exceedsCapacity) {
+      setPackageManuallySelected(false);
+      setBookForm((previous) => previous.packageSuggestion
+        ? { ...previous, packageSuggestion: '' }
+        : previous);
+      return;
+    }
+    const selectedPackage = bookingPackages.find((pkg) => pkg.name === bookForm.packageSuggestion);
+    const stillFits = selectedPackage
+      && packageOptions.some((pkg) => pkg.id === selectedPackage.id)
+      && getPackageAvailability(selectedPackage).available;
+    if (packageManuallySelected && stillFits) return;
+    if (packageManuallySelected && !stillFits) setPackageManuallySelected(false);
+    setBookForm((previous) => previous.packageSuggestion === packageRecommendation.pkg.name
+      ? previous
+      : { ...previous, packageSuggestion: packageRecommendation.pkg.name });
+  }, [bookForm.packageSuggestion, bookingPackages, packageManuallySelected, packageOptions, packageRecommendation]);
+
+  const requestEstimate = useMemo(() => {
+    const selectedPackage = bookingPackages.find((pkg) => pkg.name === bookForm.packageSuggestion)
+      || (packageRecommendation && !packageRecommendation.exceedsCapacity
+        ? packageRecommendation.pkg
+        : null);
+    if (!selectedPackage || !packageOptions.some((pkg) => pkg.id === selectedPackage.id)) return null;
+
+    const city = venueLocation.book.city;
+    const mobilization = city ? pricingCatalog.find((item) => (
+      String(item.section || '').toLowerCase() === 'misc'
+      && String(item.name || '').toLowerCase().includes('mobilization fee')
+      && normalizeLocation(item.name).includes(normalizeLocation(city))
+    )) : null;
+    const mobilizationFee = Number(String(mobilization?.subtitle || '').replace(/[^0-9.]/g, '')) || 0;
+    const durationConfig = pricingCatalog.find((item) => (
+      String(item.name || '').trim().toLowerCase() === 'booking duration'
+    ));
+    const extensionConfig = pricingCatalog.find((item) => (
+      String(item.name || '').trim().toLowerCase() === 'booking duration extension'
+    ));
+    const baseHours = Number(String(durationConfig?.subtitle || '').match(/[\d.]+/)?.[0]) || 4;
+    const extensionRate = Number(extensionConfig?.price)
+      || Number(String(extensionConfig?.subtitle || '').replace(/,/g, '').match(/[\d.]+/)?.[0])
+      || 2500;
+    const startMinutes = timeToMinutes(bookForm.timeStart);
+    const endMinutes = timeToMinutes(bookForm.timeEnd);
+    const durationMinutes = startMinutes === null || endMinutes === null
+      ? 0
+      : (endMinutes >= startMinutes ? endMinutes : endMinutes + 24 * 60) - startMinutes;
+    const extensionHours = Math.max(0, Math.ceil((durationMinutes - baseHours * 60) / 60));
+    const extensionFee = extensionHours * extensionRate;
+    const packagePrice = Number(selectedPackage.price) || 0;
+
+    return {
+      packageName: selectedPackage.name,
+      packagePrice,
+      mobilizationFee,
+      extensionHours,
+      extensionFee,
+      total: packagePrice + mobilizationFee + extensionFee,
+    };
+  }, [bookForm.packageSuggestion, bookForm.timeEnd, bookForm.timeStart, bookingPackages, packageRecommendation, pricingCatalog, venueLocation.book.city]);
 
   const handleToggleEquipment = (item) => {
     setSelectedEquipment(prev => {
@@ -341,6 +516,9 @@ export default function MakeRequest() {
     setError('');
     setBookingId(generateId('BK'));
     setRequestId(generateId('RQ'));
+    setEditRequestId('');
+    setEditRequestType('');
+    removeRequestDraft(user?.id);
   };
 
   const handleSubmit = async (type, hasAcceptedAgreement = false) => {
@@ -407,20 +585,20 @@ export default function MakeRequest() {
       setError('Please select at least one equipment item.');
       return;
     }
-    if (type === 'book' && agreementLoadError) {
+    if (type === 'book' && !editRequestId && agreementLoadError) {
       setError('The service agreement could not be loaded. Please refresh the page before booking.');
       return;
     }
-    if (type === 'book' && agreementLoading) {
+    if (type === 'book' && !editRequestId && agreementLoading) {
       setError('Please wait while the service agreement loads.');
       return;
     }
-    if (type === 'book' && !hasAcceptedAgreement) {
+    if (type === 'book' && !editRequestId && !hasAcceptedAgreement) {
       setAgreementAccepted(false);
       setAgreementOpen(true);
       return;
     }
-    if (type === 'book' && !agreementAccepted) {
+    if (type === 'book' && !editRequestId && !agreementAccepted) {
       return;
     }
 
@@ -448,16 +626,35 @@ export default function MakeRequest() {
       timeEnd: form.timeEnd,
       additional,
       equipment: type === 'rent' ? selectedItems : [],
-      serviceAgreementAccepted: type === 'book' && agreementAccepted,
+      serviceAgreementAccepted: type === 'book' && !editRequestId && agreementAccepted,
     };
 
     setSubmitting(true);
     setError('');
     setAgreementOpen(false);
     try {
-      await createRequest(payload);
-      sessionStorage.removeItem(`${REQUEST_DRAFT_PREFIX}${user?.id || 'guest'}`);
-      setSubmitted({ type, id });
+      if (editRequestId && editRequestType === type) {
+        const event = {
+          title: form.title,
+          venue: `${barangay}, ${location.city}`,
+          ...(type === 'rent' ? { deliveryMethod: rentDeliveryMethod } : {}),
+          ...(type === 'book' ? { pax: form.pax, packageSuggestion: form.packageSuggestion } : {}),
+          date: form.date,
+          endDate,
+          address: form.address,
+          timeStart: form.timeStart,
+          timeEnd: form.timeEnd,
+        };
+        await updateRequest(editRequestId, {
+          event,
+          additional,
+          equipment: type === 'rent' ? selectedItems : [],
+        });
+      } else {
+        await createRequest(payload);
+      }
+      removeRequestDraft(user?.id);
+      setSubmitted({ type, id, updated: Boolean(editRequestId) });
     } catch (err) {
       setError(err.message || 'Unable to submit request. Please try again.');
     } finally {
@@ -478,9 +675,11 @@ export default function MakeRequest() {
                 <path className="success-check" fill="none" d="M14.1 27.2l7.1 7.2 16.7-16.8" />
               </svg>
             </div>
-            <h2 className="success-title">Request Submitted!</h2>
+            <h2 className="success-title">{submitted.updated ? 'Request Updated!' : 'Request Submitted!'}</h2>
             <p className="success-subtitle">
-              Your {isBook ? 'booking' : 'rent'} request has been sent to the admin for evaluation.
+              {submitted.updated
+                ? `Your ${isBook ? 'booking' : 'rent'} request changes were saved.`
+                : `Your ${isBook ? 'booking' : 'rent'} request has been sent to the admin for evaluation.`}
             </p>
             <div className="success-id-box">
               <span className="success-id-label">{isBook ? 'Booking ID' : 'Request ID'}</span>
@@ -659,9 +858,12 @@ export default function MakeRequest() {
               className="field-input"
               disabled={bookingPackagesLoading || Boolean(bookingPackagesError)}
               value={formValues.packageSuggestion || ''}
-              onChange={(event) => setForm((previous) => ({ ...previous, packageSuggestion: event.target.value }))}
+              onChange={(event) => {
+                setPackageManuallySelected(Boolean(event.target.value));
+                setForm((previous) => ({ ...previous, packageSuggestion: event.target.value }));
+              }}
             >
-              <option value="">No preference</option>
+              <option value="">Automatic best-fit package</option>
               {bookingPackagesLoading && <option disabled>Loading packages...</option>}
               {packageOptions.map((pkg) => (
                 <option
@@ -790,6 +992,26 @@ export default function MakeRequest() {
               </section>
             );
           })()}
+          {requestEstimate && (
+            <section className="request-estimate-card" aria-live="polite">
+              <h3>Estimated Bill</h3>
+              <div><span>{requestEstimate.packageName}</span><strong>Php {requestEstimate.packagePrice.toLocaleString('en-PH')}</strong></div>
+              {venueLocation.book.city && (
+                <div><span>Estimated mobilization</span><strong>Php {requestEstimate.mobilizationFee.toLocaleString('en-PH')}</strong></div>
+              )}
+              {requestEstimate.extensionHours > 0 && (
+                <div>
+                  <span>Estimated duration extension ({requestEstimate.extensionHours} hr)</span>
+                  <strong>Php {requestEstimate.extensionFee.toLocaleString('en-PH')}</strong>
+                </div>
+              )}
+              <div className="request-estimate-total">
+                <span>Estimated total</span>
+                <strong>Php {requestEstimate.total.toLocaleString('en-PH')}</strong>
+              </div>
+              <p>Final pricing may change if you request extra equipment or services. The admin will confirm the final bill before approval.</p>
+            </section>
+          )}
           {bookingPackagesError && (
             <div className="field-help">Package suggestions are temporarily unavailable. You can still submit your request.</div>
           )}
@@ -805,25 +1027,27 @@ export default function MakeRequest() {
 
         {/* Tab Bar */}
         <div className="form-tab-bar">
-          <div
+          <button
+            type="button"
             className={`tab ${activeTab === 'book' ? 'active-tab' : 'inactive-tab'}`}
             onClick={() => { setActiveTab('book'); setError(''); }}
           >
             BOOKING REQUEST
-          </div>
-          <div
+          </button>
+          <button
+            type="button"
             className={`tab ${activeTab === 'rent' ? 'active-tab' : 'inactive-tab'}`}
             onClick={() => { setActiveTab('rent'); setError(''); }}
           >
             RENT REQUEST
-          </div>
+          </button>
         </div>
 
         {/* ── BOOKING REQUEST FORM ── */}
         {activeTab === 'book' && (
           <div className="form-body">
             <div className="form-id-row">
-              <span className="form-id-label">Booking ID</span>
+              <span className="form-id-label">{editRequestId ? 'Editing Booking ID' : 'Booking ID'}</span>
               <span className="form-id-value">{bookingId}</span>
             </div>
             <hr className="form-divider" />
@@ -855,9 +1079,9 @@ export default function MakeRequest() {
                 type="button"
                 className="confirm-btn"
                 onClick={() => handleSubmit('book')}
-                disabled={submitting || agreementLoading || Boolean(agreementLoadError)}
+                disabled={submitting || (!editRequestId && (agreementLoading || Boolean(agreementLoadError)))}
               >
-                {agreementLoading ? 'LOADING AGREEMENT...' : submitting ? 'SUBMITTING...' : 'CONFIRM BOOKING REQUEST'}
+                {agreementLoading && !editRequestId ? 'LOADING AGREEMENT...' : submitting ? 'SAVING...' : editRequestId ? 'SAVE BOOKING CHANGES' : 'CONFIRM BOOKING REQUEST'}
               </button>
             </div>
           </div>
@@ -867,7 +1091,7 @@ export default function MakeRequest() {
         {activeTab === 'rent' && (
           <div className="form-body">
             <div className="form-id-row">
-              <span className="form-id-label">Request ID</span>
+              <span className="form-id-label">{editRequestId ? 'Editing Request ID' : 'Request ID'}</span>
               <span className="form-id-value">{requestId}</span>
             </div>
             <hr className="form-divider" />
@@ -901,18 +1125,19 @@ export default function MakeRequest() {
 
             {/* Equipment Dropdown */}
             <div className="equipment-dropdown-wrapper">
-              <div
+              <button
+                type="button"
                 className="equipment-dropdown-header"
                 onClick={toggleEquipmentDropdown}
               >
                 <div>
-                  <div>Select equipment for rent</div>
+                  <div>{selectedItems.length ? 'Add or change equipment' : 'Browse and add equipment'}</div>
                   <div className="equipment-dropdown-subtitle">
                     <em>(<span className="auth-star">*</span> = requires RRC operator to avoid equipment damage or misuse)</em>
                   </div>
                 </div>
                 <span className={`dropdown-arrow ${dropdownOpen ? 'open' : ''}`}>▼</span>
-              </div>
+              </button>
 
               {dropdownOpen && (
                 <div className="equipment-dropdown-body open">
@@ -954,14 +1179,15 @@ export default function MakeRequest() {
                       {inventoryError && <div className="equip-load-error" role="alert">{inventoryError}</div>}
                       {filteredGroups.map((group) => (
                         <div key={group.group}>
-                          <div
-                            className="equip-group-header"
-                            onClick={() => toggleGroup(group.group)}
-                          >
+                                  <button
+                                    type="button"
+                                    className="equip-group-header"
+                                    onClick={() => toggleGroup(group.group)}
+                                  >
                             <span className="equip-group-name">{group.group}</span>
                             <span className="equip-group-count">{group.items.length} items</span>
                             <span className={`equip-group-chevron ${openGroups[group.group] ? 'open' : ''}`}>▶</span>
-                          </div>
+                                  </button>
                           {openGroups[group.group] && group.items.map((item) => {
                             const available = Math.max(0, Number(item.availableForDate ?? item.stock) || 0);
                             return (
@@ -1038,6 +1264,23 @@ export default function MakeRequest() {
                 </div>
               </div>
             )}
+            {selectedItems.length > 0 && (
+              <section className="request-estimate-card" aria-live="polite">
+                <h3>Estimated Rental Bill</h3>
+                {rentalEstimate.unpricedItems < selectedItems.length ? (
+                  <div className="request-estimate-total">
+                    <span>Priced catalog items</span>
+                    <strong>Php {rentalEstimate.total.toLocaleString('en-PH')}</strong>
+                  </div>
+                ) : (
+                  <p>No online rental rates are listed for these items yet; the admin will provide an estimate before approval.</p>
+                )}
+                {rentalEstimate.unpricedItems > 0 && (
+                  <p>{rentalEstimate.unpricedItems} selected item{rentalEstimate.unpricedItems === 1 ? ' does' : 's do'} not have an online rental rate yet; the admin will include them in the confirmed quote.</p>
+                )}
+                <p>This estimate excludes any delivery or service fees that the admin confirms with you.</p>
+              </section>
+            )}
 
             <p className="form-instruction additional-label"><em>If you have any additional requirements, please specify.</em></p>
             <textarea
@@ -1057,7 +1300,7 @@ export default function MakeRequest() {
                 onClick={() => handleSubmit('rent')}
                 disabled={submitting}
               >
-                {submitting ? 'SUBMITTING...' : 'CONFIRM RENT REQUEST'}
+                {submitting ? 'SAVING...' : editRequestId ? 'SAVE RENT REQUEST CHANGES' : 'CONFIRM RENT REQUEST'}
               </button>
             </div>
           </div>

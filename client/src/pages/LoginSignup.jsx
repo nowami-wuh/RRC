@@ -6,11 +6,38 @@ import {
   login,
   loginWithGoogle,
   signupInitiate,
+  signupResend,
   signupVerify,
   resetInitiate,
   resetVerify,
 } from '../api/api';
 import '../styles/login.css';
+
+const PENDING_SIGNUP_KEY = 'rrc-pending-signup-email';
+
+function readPendingSignupEmail() {
+  try {
+    return localStorage.getItem(PENDING_SIGNUP_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function savePendingSignupEmail(email) {
+  try {
+    localStorage.setItem(PENDING_SIGNUP_KEY, email);
+  } catch (storageError) {
+    console.error('Unable to persist the pending signup email:', storageError);
+  }
+}
+
+function clearPendingSignupEmail() {
+  try {
+    localStorage.removeItem(PENDING_SIGNUP_KEY);
+  } catch (storageError) {
+    console.error('Unable to clear the pending signup email:', storageError);
+  }
+}
 
 function isValidPhilippinePhone(phone) {
   const cleaned = phone.replace(/\D/g, '');
@@ -99,7 +126,7 @@ export default function LoginSignup() {
 
   // modes: login | signup | verify_otp | google_signup |
   //        forgot_password | reset_otp | reset_new_password
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState(() => !isAdminMode && readPendingSignupEmail() ? 'verify_otp' : 'login');
 
   const [formData, setFormData] = useState({
     loginUsername: '',
@@ -114,7 +141,7 @@ export default function LoginSignup() {
   });
 
   // Shared OTP state (used for both signup & reset)
-  const [otpEmail, setOtpEmail] = useState('');
+  const [otpEmail, setOtpEmail] = useState(() => readPendingSignupEmail());
   const [otpCode, setOtpCode] = useState(['', '', '', '', '', '']);
   const [otpError, setOtpError] = useState('');
   const [otpLoading, setOtpLoading] = useState(false);
@@ -263,6 +290,7 @@ export default function LoginSignup() {
       }
 
       setOtpEmail(formData.signupEmail.trim());
+      savePendingSignupEmail(formData.signupEmail.trim().toLowerCase());
       setOtpCode(['', '', '', '', '', '']);
       setOtpError('');
       setSuccessMessage('Verification code queued for delivery. Please check your email soon.');
@@ -314,7 +342,11 @@ export default function LoginSignup() {
     setOtpError('');
     try {
       const result = await signupVerify(otpEmail, code);
-      if (result.user) { signIn({ ...result.user, token: result.token }); navigate('/'); }
+      if (result.user) {
+        clearPendingSignupEmail();
+        signIn({ ...result.user, token: result.token });
+        navigate('/');
+      }
     } catch (err) {
       if (!redirectToExistingCustomerLogin(err)) {
         setOtpError(err.message || 'Invalid or expired code.');
@@ -330,8 +362,8 @@ export default function LoginSignup() {
     if (resendCooldown > 0) return;
     setOtpError('');
     try {
-      await signupInitiate(formData.signupUsername.trim(), formData.signupEmail.trim(), formData.signupContact.trim(), formData.signupPassword);
-      setSuccessMessage('Verification code queued for delivery. Please check your email soon.');
+      await signupResend(otpEmail);
+      setSuccessMessage('If a pending registration exists, a new code will be sent to your email.');
       setResendCooldown(60);
       setOtpCode(['', '', '', '', '', '']);
       signupOtpRefs.current[0]?.focus();
@@ -766,6 +798,22 @@ export default function LoginSignup() {
                     Already have an account?{' '}
                     <button type="button" className="toggle-link" onClick={goToLogin}>Login</button>
                   </p>
+                  {readPendingSignupEmail() && (
+                    <p className="toggle-form">
+                      <button
+                        type="button"
+                        className="toggle-link"
+                        onClick={() => {
+                          const pendingEmail = readPendingSignupEmail();
+                          setOtpEmail(pendingEmail);
+                          setFormData((previous) => ({ ...previous, signupEmail: pendingEmail }));
+                          setMode('verify_otp');
+                        }}
+                      >
+                        Continue email verification
+                      </button>
+                    </p>
+                  )}
                 </form>
               </div>
             )}

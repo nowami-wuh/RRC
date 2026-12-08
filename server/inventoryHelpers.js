@@ -1,4 +1,4 @@
-import { execute, query } from './db.js';
+import { execute, query, transaction } from './db.js';
 import { calculateInventoryAvailability } from './inventoryAvailability.js';
 
 /**
@@ -170,14 +170,51 @@ export async function validateEquipmentStock(equipmentItems, range, excludeReque
 /**
  * Decrements stock in inventory_items for each requested item (reserving inventory).
  */
-export async function reserveEquipmentStock(equipmentItems) {
-  for (const item of equipmentItems) {
-    const lookup = inventoryLookup(item.itemCode);
-    await execute(
-      `UPDATE inventory_items SET stock = stock - ? WHERE ${lookup.condition}`,
-      [item.qty, lookup.value],
+export async function reserveEquipmentStock(equipmentItems, range, excludeRequestCode = '') {
+  if (equipmentItems.length === 0) return;
+
+  await transaction(async (connection) => {
+    const [inventoryRows] = await connection.execute(
+      'SELECT id, item_code, name, stock FROM inventory_items ORDER BY id ASC FOR UPDATE',
     );
-  }
+    const [activeRequests] = await connection.execute(
+      `SELECT request_code, status, event_json, equipment_json FROM requests
+       WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`,
+    );
+    const requestsForAvailability = excludeRequestCode
+      ? activeRequests.filter((request) => request.request_code !== excludeRequestCode)
+      : activeRequests;
+    const availabilityRows = calculateInventoryAvailability(inventoryRows, requestsForAvailability, range);
+    const requiredByItem = new Map();
+    for (const item of equipmentItems) {
+      const inventory = availabilityRows.find((row) => (
+        String(row.item_code) === String(item.itemCode)
+        || String(row.id) === String(item.itemCode)
+      ));
+      if (!inventory) throw new Error(`Equipment item "${item.name}" was not found in inventory.`);
+      const code = String(inventory.item_code);
+      const current = requiredByItem.get(code) || { name: inventory.name, qty: 0 };
+      current.qty += item.qty;
+      requiredByItem.set(code, current);
+    }
+
+    for (const [itemCode, item] of requiredByItem) {
+      const inventory = availabilityRows.find((row) => String(row.item_code) === itemCode);
+      const available = range
+        ? Number(inventory.availableForDate) || 0
+        : Number(inventory.stock) || 0;
+      if (available < item.qty) {
+        throw new Error(`Insufficient stock for "${item.name}". Requested: ${item.qty}, Available: ${available}.`);
+      }
+    }
+
+    for (const [itemCode, item] of requiredByItem) {
+      await connection.execute(
+        'UPDATE inventory_items SET stock = stock - ? WHERE item_code = ?',
+        [item.qty, itemCode],
+      );
+    }
+  });
 }
 
 /**

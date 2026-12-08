@@ -125,14 +125,28 @@ router.get('/inventory', async (req, res) => {
     if (range === undefined) {
       return res.status(400).json({ error: 'A valid inventory date range is required.' });
     }
+    let excludedRequestCode = '';
+    const requestedExclusion = String(req.query.excludeRequestCode || '').trim();
+    if (requestedExclusion && req.user?.role === 'customer') {
+      const ownedPendingRequest = await query(
+        `SELECT request_code FROM requests
+         WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'
+         LIMIT 1`,
+        [requestedExclusion, req.user.id],
+      );
+      if (ownedPendingRequest.length) excludedRequestCode = requestedExclusion;
+    }
     const [rows, activeRequests] = await Promise.all([
       query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC'),
       range
-        ? query(`SELECT status, event_json, equipment_json FROM requests
+        ? query(`SELECT request_code, customer_public_id, status, event_json, equipment_json FROM requests
           WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
         : Promise.resolve([]),
     ]);
-    const availabilityRows = calculateInventoryAvailability(rows, activeRequests, range);
+    const requestsForAvailability = excludedRequestCode
+      ? activeRequests.filter((request) => request.request_code !== excludedRequestCode)
+      : activeRequests;
+    const availabilityRows = calculateInventoryAvailability(rows, requestsForAvailability, range);
     res.json({
       items: availabilityRows.map((row) => ({
         id: row.item_code,
@@ -195,6 +209,163 @@ router.patch('/notifications/:id/read', async (req, res) => {
 });
 
 // ── Requests ──────────────────────────────────────────────────────────────────
+
+router.patch('/:requestCode', async (req, res) => {
+  try {
+    if (req.user?.role !== 'customer') {
+      return res.status(403).json({ error: 'Only customers may edit their own pending requests.' });
+    }
+    const { requestCode } = req.params;
+    const rows = await query('SELECT * FROM requests WHERE request_code = ? LIMIT 1', [requestCode]);
+    const current = rows[0];
+    if (!current) return res.status(404).json({ error: 'Request not found.' });
+    if (current.customer_public_id !== req.user.id) {
+      return res.status(403).json({ error: 'You may only edit your own requests.' });
+    }
+    if (String(current.status || '').toLowerCase() !== 'pending') {
+      return res.status(400).json({ error: 'Only pending requests can be edited.' });
+    }
+
+    const payload = req.body || {};
+    const requestType = String(current.type || '').toLowerCase();
+    const currentEvent = parseJson(current.event_json, {}) || {};
+    const incomingEvent = payload.event && typeof payload.event === 'object' ? payload.event : {};
+    const event = { ...currentEvent };
+    [
+      'title', 'venue', 'address', 'pax', 'date', 'endDate',
+      'timeStart', 'timeEnd', 'deliveryMethod', 'packageSuggestion',
+    ].forEach((key) => {
+      if (incomingEvent[key] !== undefined) event[key] = incomingEvent[key];
+    });
+
+    if (!String(event.title || '').trim() || !String(event.venue || '').trim()) {
+      return res.status(400).json({ error: 'Event title and venue are required.' });
+    }
+    if (requestType === 'book' && !/^\d+$/.test(String(event.pax))) {
+      return res.status(400).json({ error: 'Number of guests must be a whole, non-negative number.' });
+    }
+    if (!isCurrentOrFutureDate(event.date)) {
+      return res.status(400).json({ error: 'Please choose today or a future event date.' });
+    }
+    if (requestType === 'book') {
+      const startMinutes = timeToMinutes(event.timeStart);
+      const endMinutes = timeToMinutes(event.timeEnd);
+      if (startMinutes === null || endMinutes === null || startMinutes === endMinutes) {
+        return res.status(400).json({ error: 'The booking start and end times must be different.' });
+      }
+    }
+    const overnight = requestType === 'book'
+      && timeToMinutes(event.timeEnd) < timeToMinutes(event.timeStart);
+    const requestedEndDate = event.endDate || event.date;
+    event.endDate = overnight && requestedEndDate === event.date
+      ? getNextDateString(event.date)
+      : requestedEndDate;
+    if (!isCurrentOrFutureDate(event.endDate) || event.endDate < event.date) {
+      return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
+    }
+    const range = { start: event.date, end: event.endDate };
+    const equipment = payload.equipment === undefined
+      ? parseEquipmentList(current.equipment_json)
+      : parseEquipmentList(payload.equipment);
+    if (requestType === 'rent' && equipment.length === 0) {
+      return res.status(400).json({ error: 'Please select at least one equipment item.' });
+    }
+    if (payload.additional !== undefined && typeof payload.additional !== 'string') {
+      return res.status(400).json({ error: 'Additional requirements must be text.' });
+    }
+
+    if (requestType === 'book' && String(event.packageSuggestion || '').trim()) {
+      await validatePackageInventory(String(event.packageSuggestion).trim(), range);
+    }
+
+    const oldEquipment = parseEquipmentList(current.equipment_json);
+    await releaseEquipmentStock(oldEquipment);
+    let newEquipmentReserved = false;
+    try {
+      await validateEquipmentStock(equipment, range, requestCode);
+      await reserveEquipmentStock(equipment, range, requestCode);
+      newEquipmentReserved = true;
+      const updateRequestRow = async (connection) => {
+        const [result] = await connection.execute(
+          `UPDATE requests
+           SET event_json = ?, equipment_json = ?, additional_notes = ?
+           WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'`,
+          [
+            safeJson(event),
+            safeJson(payload.equipment === undefined ? current.equipment_json : payload.equipment),
+            payload.additional === undefined ? current.additional_notes : payload.additional,
+            requestCode,
+            req.user.id,
+          ],
+        );
+        if (!result.affectedRows) {
+          const [stillPending] = await connection.execute(
+            `SELECT request_code FROM requests
+             WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'
+             LIMIT 1`,
+            [requestCode, req.user.id],
+          );
+          if (!stillPending.length) {
+            throw new Error('The request changed while it was being edited. Refresh and try again.');
+          }
+        }
+      };
+
+      if (requestType === 'book') {
+        const capacityError = await transaction(async (connection) => {
+          const [capacityRows] = await connection.execute(
+            'SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 FOR UPDATE',
+          );
+          const dailyLimit = Number(capacityRows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT;
+          const [activeBookings] = await connection.execute(
+            `SELECT request_code, type, status, event_json FROM requests
+             WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
+            ACTIVE_BOOKING_STATUSES,
+          );
+          const bookingCounts = getBookingCounts(
+            activeBookings.filter((booking) => booking.request_code !== requestCode),
+          );
+          const fullDate = getBookingDates(event)
+            .find((date) => (bookingCounts[date] || 0) >= dailyLimit);
+          if (fullDate) {
+            return {
+              date: fullDate,
+              bookingCount: bookingCounts[fullDate] || 0,
+              dailyBookingLimit: dailyLimit,
+            };
+          }
+          await updateRequestRow(connection);
+          return null;
+        });
+        if (capacityError) {
+          const capacityFailure = new Error(
+            `The event date ${formatRequestDate(capacityError.date)} is fully booked. Please choose another date.`,
+          );
+          capacityFailure.status = 409;
+          throw capacityFailure;
+        }
+      } else {
+        await transaction(updateRequestRow);
+      }
+    } catch (error) {
+      if (newEquipmentReserved) await releaseEquipmentStock(equipment);
+      await reserveEquipmentStock(oldEquipment, range, requestCode);
+      throw error;
+    }
+
+    const updatedRows = await query(
+      `SELECT r.*, p.status AS payment_status, p.amount AS payment_amount,
+         p.receipt_image, p.receipt_message_id
+       FROM requests r LEFT JOIN request_payments p ON p.request_code = r.request_code
+       WHERE r.request_code = ? LIMIT 1`,
+      [requestCode],
+    );
+    return res.json({ request: formatRequest(updatedRows[0]) });
+  } catch (error) {
+    const status = error.status || (/insufficient stock/i.test(error.message) ? 409 : 400);
+    return res.status(status).json({ error: error.message || 'Unable to update request.' });
+  }
+});
 
 router.get('/', (req, res) => {
   const { customerId } = req.query;
@@ -391,7 +562,8 @@ router.post('/', async (req, res) => {
       try {
         await validatePackageInventory(String(payload.packageSuggestion).trim(), inventoryDateRange);
       } catch (packageError) {
-        return res.status(400).json({ error: packageError.message });
+        return res.status(/insufficient stock/i.test(packageError.message) ? 409 : 400)
+          .json({ error: packageError.message });
       }
     }
 
@@ -399,11 +571,19 @@ router.post('/', async (req, res) => {
     try {
       await validateEquipmentStock(equipmentItems, inventoryDateRange);
     } catch (valErr) {
-      return res.status(400).json({ error: valErr.message });
+      return res.status(/insufficient stock/i.test(valErr.message) ? 409 : 400)
+        .json({ error: valErr.message });
     }
 
     // 2. Reserve inventory when request is submitted
-    await reserveEquipmentStock(equipmentItems);
+    try {
+      await reserveEquipmentStock(equipmentItems, inventoryDateRange);
+    } catch (reservationError) {
+      if (/insufficient stock/i.test(reservationError.message)) {
+        return res.status(409).json({ error: reservationError.message });
+      }
+      throw reservationError;
+    }
 
     const insertRequest = async (connection = null) => {
       const sql = 'INSERT INTO requests (request_code, customer_public_id, type, status, event_json, package_json, equipment_json, additional_notes, service_agreement_accepted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
