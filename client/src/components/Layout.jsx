@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { fetchNotifications, markNotificationRead, markAllNotificationsRead } from '../api/api';
 
@@ -91,10 +91,12 @@ const navItems = [
 
 export default function Layout() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
 
   const [notifications, setNotifications] = useState([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
 
   const loadNotifications = () => {
     if (!user?.id || document.visibilityState !== 'visible') return;
@@ -115,6 +117,10 @@ export default function Layout() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    setMobileNavigationOpen(false);
+  }, [location.pathname]);
 
   const handleLogout = () => {
     logout();
@@ -143,7 +149,7 @@ export default function Layout() {
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar${notifOpen ? ' notifications-open' : ''}`}>
+      <aside className={`sidebar${notifOpen ? ' notifications-open' : ''}${mobileNavigationOpen ? ' mobile-nav-open' : ''}`}>
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <div className="sidebar-brand-icons">
@@ -156,8 +162,24 @@ export default function Layout() {
             </h1>
           </div>
 
-          {/* Header Actions (Bell on Desktop & Mobile, Logout on Mobile) */}
+          {/* Navigation, notifications, and mobile logout actions */}
           <div className="sidebar-header-actions">
+            <button
+              type="button"
+              className="mobile-nav-toggle"
+              aria-controls="customer-navigation"
+              aria-expanded={mobileNavigationOpen}
+              aria-label={mobileNavigationOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              onClick={() => setMobileNavigationOpen((isOpen) => !isOpen)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                {mobileNavigationOpen ? (
+                  <path d="M6 6l12 12M18 6L6 18" />
+                ) : (
+                  <path d="M3 6h18M3 12h18M3 18h18" />
+                )}
+              </svg>
+            </button>
             {user && (
               <div className="mr-notif-wrap">
                 <button
@@ -222,13 +244,14 @@ export default function Layout() {
             </button>
           </div>
         </div>
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" id="customer-navigation">
           {navItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
               className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
               end={item.end}
+              onClick={() => setMobileNavigationOpen(false)}
             >
               {item.icon}
               {item.label}

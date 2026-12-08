@@ -1,7 +1,27 @@
-const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const apiBase = (import.meta.env?.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const responseCache = new Map();
+const inFlightRequests = new Map();
+let cacheRevision = 0;
+const maxCachedResponses = 100;
+const requestCacheTags = [
+  'events',
+  'customerRequests',
+  'adminRequests',
+  'inventory',
+  'packages',
+  'adminInventory',
+  'adminPackages',
+  'adminSummary',
+];
 
 async function request(path, options = {}) {
-  const { authenticated = true, ...fetchOptions } = options;
+  const {
+    authenticated = true,
+    cacheTtlMs = 0,
+    cacheTags = [],
+    ...fetchOptions
+  } = options;
+  const method = (fetchOptions.method || 'GET').toUpperCase();
   let token = null;
   if (authenticated) {
     const storedUser = localStorage.getItem('rrc-auth-user');
@@ -13,6 +33,18 @@ async function request(path, options = {}) {
       }
     }
   }
+  const shouldCache = method === 'GET' && cacheTtlMs > 0;
+  const cacheKey = shouldCache
+    ? `${token || 'public'}:${apiBase}${path}`
+    : null;
+  if (shouldCache) {
+    const cached = responseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    if (cached) responseCache.delete(cacheKey);
+    const inFlight = inFlightRequests.get(cacheKey);
+    if (inFlight) return inFlight.promise;
+  }
+
   const headers = new Headers(fetchOptions.headers || {});
   if (fetchOptions.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -20,33 +52,87 @@ async function request(path, options = {}) {
   if (authenticated && token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`);
   }
-  const response = await fetch(`${apiBase}${path}`, {
-    ...fetchOptions,
-    headers,
-  });
 
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    if (response.status === 401 && body.error === 'Authentication required.' && token) {
-      try {
-        const currentUser = JSON.parse(localStorage.getItem('rrc-auth-user') || 'null');
-        if (currentUser?.token === token) {
-          window.dispatchEvent(new Event('rrc:session-expired'));
+  const fetchResponse = async () => {
+    const response = await fetch(`${apiBase}${path}`, {
+      ...fetchOptions,
+      headers,
+    });
+
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401 && body.error === 'Authentication required.' && token) {
+        try {
+          const currentUser = JSON.parse(localStorage.getItem('rrc-auth-user') || 'null');
+          if (currentUser?.token === token) {
+            window.dispatchEvent(new Event('rrc:session-expired'));
+          }
+        } catch {
+          localStorage.removeItem('rrc-auth-user');
         }
-      } catch {
-        localStorage.removeItem('rrc-auth-user');
       }
+
+      const error = new Error(body.error || body.message || response.statusText || 'Request failed');
+      error.status = response.status;
+      error.code = body.code;
+      error.field = body.field;
+      error.details = body;
+      throw error;
     }
 
-    const error = new Error(body.error || body.message || response.statusText || 'Request failed');
-    error.status = response.status;
-    error.code = body.code;
-    error.field = body.field;
-    error.details = body;
-    throw error;
-  }
+    return body;
+  };
 
-  return body;
+  if (!shouldCache) return fetchResponse();
+
+  const revision = cacheRevision;
+  const entry = {
+    promise: fetchResponse(),
+    tags: cacheTags,
+  };
+  inFlightRequests.set(cacheKey, entry);
+  try {
+    const value = await entry.promise;
+    if (revision === cacheRevision) {
+      responseCache.set(cacheKey, {
+        value,
+        expiresAt: Date.now() + cacheTtlMs,
+        tags: cacheTags,
+      });
+      while (responseCache.size > maxCachedResponses) {
+        responseCache.delete(responseCache.keys().next().value);
+      }
+    }
+    return value;
+  } finally {
+    if (inFlightRequests.get(cacheKey) === entry) {
+      inFlightRequests.delete(cacheKey);
+    }
+  }
+}
+
+function invalidateApiCache(tags) {
+  cacheRevision += 1;
+  const invalidTags = new Set(tags);
+  for (const [key, entry] of responseCache) {
+    if (entry.tags.some((tag) => invalidTags.has(tag))) responseCache.delete(key);
+  }
+  for (const [key, entry] of inFlightRequests) {
+    if (entry.tags.some((tag) => invalidTags.has(tag))) inFlightRequests.delete(key);
+  }
+}
+
+function mutate(path, options, tags) {
+  return request(path, options).then((response) => {
+    invalidateApiCache(tags);
+    return response;
+  });
+}
+
+export function clearApiCache() {
+  cacheRevision += 1;
+  responseCache.clear();
+  inFlightRequests.clear();
 }
 
 export function login(username, password, role = 'customer') {
@@ -97,11 +183,18 @@ export function checkUsernameAvailability(username) {
 }
 
 export function fetchEvents() {
-  return request('/events', { authenticated: false });
+  return request('/events', {
+    authenticated: false,
+    cacheTtlMs: 30000,
+    cacheTags: ['events'],
+  });
 }
 
 export function fetchRequests(customerId) {
-  return request(customerId ? `/requests?customerId=${encodeURIComponent(customerId)}` : '/requests');
+  return request(customerId ? `/requests?customerId=${encodeURIComponent(customerId)}` : '/requests', {
+    cacheTtlMs: 15000,
+    cacheTags: ['customerRequests'],
+  });
 }
 
 export function fetchInventory(startDate, endDate = startDate, excludeRequestCode = '') {
@@ -110,34 +203,37 @@ export function fetchInventory(startDate, endDate = startDate, excludeRequestCod
   if (endDate) params.set('endDate', endDate);
   if (excludeRequestCode) params.set('excludeRequestCode', excludeRequestCode);
   const query = params.toString();
-  return request(`/requests/inventory${query ? `?${query}` : ''}`);
+  return request(`/requests/inventory${query ? `?${query}` : ''}`, {
+    cacheTtlMs: 15000,
+    cacheTags: ['inventory'],
+  });
 }
 
 export function createRequest(payload) {
-  return request('/requests', {
+  return mutate('/requests', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, requestCacheTags);
 }
 
 export function updateRequest(requestCode, payload) {
-  return request(`/requests/${encodeURIComponent(requestCode)}`, {
+  return mutate(`/requests/${encodeURIComponent(requestCode)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
-  });
+  }, requestCacheTags);
 }
 
 export function cancelRequest(requestCode) {
-  return request(`/requests/${encodeURIComponent(requestCode)}/cancel`, {
+  return mutate(`/requests/${encodeURIComponent(requestCode)}/cancel`, {
     method: 'PATCH',
-  });
+  }, requestCacheTags);
 }
 
 export function submitDownpaymentReceipt(requestCode, customerId, image) {
-  return request(`/requests/${encodeURIComponent(requestCode)}/downpayment-receipt`, {
+  return mutate(`/requests/${encodeURIComponent(requestCode)}/downpayment-receipt`, {
     method: 'POST',
     body: JSON.stringify({ customerId, image }),
-  });
+  }, ['customerRequests', 'adminRequests', 'adminSummary']);
 }
 
 export function fetchNotifications(customerId) {
@@ -161,11 +257,20 @@ export function fetchPackages(startDate, endDate = startDate) {
   if (startDate) params.set('startDate', startDate);
   if (endDate) params.set('endDate', endDate);
   const query = params.toString();
-  return request(`/packages${query ? `?${query}` : ''}`, { cache: 'no-store', authenticated: false });
+  return request(`/packages${query ? `?${query}` : ''}`, {
+    cache: 'no-store',
+    authenticated: false,
+    cacheTtlMs: 30000,
+    cacheTags: ['packages'],
+  });
 }
 
 export function fetchUser(userId) {
-  return request(`/user?userId=${encodeURIComponent(userId)}`, { cache: 'no-store' });
+  return request(`/user?userId=${encodeURIComponent(userId)}`, {
+    cache: 'no-store',
+    cacheTtlMs: 60000,
+    cacheTags: ['userProfile'],
+  });
 }
 
 export function touchPresence() {
@@ -189,10 +294,10 @@ export function fetchUserPresenceStatuses(userIds) {
 }
 
 export function updateUserProfile(userId, profile) {
-  return request('/user/profile', {
+  return mutate('/user/profile', {
     method: 'POST',
     body: JSON.stringify({ userId, ...profile }),
-  });
+  }, ['userProfile']);
 }
 
 export function confirmAdminEmailChangePassword(currentPassword) {
@@ -259,31 +364,37 @@ export function editChatMessage(id, payload) {
 }
 
 export function fetchAdminSummary() {
-  return request('/admin/summary');
+  return request('/admin/summary', {
+    cacheTtlMs: 15000,
+    cacheTags: ['adminSummary'],
+  });
 }
 
 export function updateAdminBookingLimit(maxBookingsPerDay) {
-  return request('/admin/booking-capacity', {
+  return mutate('/admin/booking-capacity', {
     method: 'PATCH',
     body: JSON.stringify({ maxBookingsPerDay }),
-  });
+  }, ['events', 'adminSummary']);
 }
 
 export function fetchAdminRequests() {
-  return request('/admin/requests');
+  return request('/admin/requests', {
+    cacheTtlMs: 15000,
+    cacheTags: ['adminRequests'],
+  });
 }
 
 export function updateAdminRequest(requestCode, payload) {
-  return request(`/admin/requests/${encodeURIComponent(requestCode)}`, {
+  return mutate(`/admin/requests/${encodeURIComponent(requestCode)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
-  });
+  }, requestCacheTags);
 }
 
 export function deleteAdminRequest(requestCode) {
-  return request(`/admin/requests/${encodeURIComponent(requestCode)}`, {
+  return mutate(`/admin/requests/${encodeURIComponent(requestCode)}`, {
     method: 'DELETE',
-  });
+  }, requestCacheTags);
 }
 
 export function updateAdminRequestStatus(requestCode, status) {
@@ -320,44 +431,52 @@ export function editAdminInquiryMessage(id, payload) {
 }
 
 export function fetchAdminInventory() {
-  return request('/admin/inventory');
+  return request('/admin/inventory', {
+    cacheTtlMs: 30000,
+    cacheTags: ['adminInventory'],
+  });
 }
 
 export function updateAdminInventoryItem(itemCode, payload) {
-  return request(`/admin/inventory/${encodeURIComponent(itemCode)}`, {
+  return mutate(`/admin/inventory/${encodeURIComponent(itemCode)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
-  });
+  }, ['inventory', 'adminInventory', 'packages', 'adminPackages']);
 }
 
 export function createAdminInventoryItem(payload) {
-  return request('/admin/inventory', {
+  return mutate('/admin/inventory', {
     method: 'POST',
-  });
+    body: JSON.stringify(payload),
+  }, ['inventory', 'adminInventory', 'packages', 'adminPackages']);
 }
 
 export function deleteAdminInventoryItem(itemCode) {
-  return request(`/admin/inventory/${encodeURIComponent(itemCode)}`, {
+  return mutate(`/admin/inventory/${encodeURIComponent(itemCode)}`, {
     method: 'DELETE',
-  });
+  }, ['inventory', 'adminInventory', 'packages', 'adminPackages']);
 }
 
 
 export function fetchAdminPackages() {
-  return request('/admin/packages', { cache: 'no-store' });
+  return request('/admin/packages', {
+    cache: 'no-store',
+    cacheTtlMs: 30000,
+    cacheTags: ['adminPackages'],
+  });
 }
 
 export function updateAdminPackage(id, payload) {
-  return request(`/admin/packages/${encodeURIComponent(id)}`, {
+  return mutate(`/admin/packages/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
-  });
+  }, ['packages', 'adminPackages']);
 }
 
 export function deleteAdminPackage(id) {
-  return request(`/admin/packages/${encodeURIComponent(id)}`, {
+  return mutate(`/admin/packages/${encodeURIComponent(id)}`, {
     method: 'DELETE',
-  });
+  }, ['packages', 'adminPackages']);
 }
 
 export function verifyGoogleReset(token) {
@@ -390,19 +509,23 @@ export function resetVerify(email, code, password) {
 
 
 export function createAdminPackage(payload) {
-  return request('/admin/packages', {
+  return mutate('/admin/packages', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }, ['packages', 'adminPackages']);
 }
 
 export function fetchAboutInfo() {
-  return request('/about', { authenticated: false });
+  return request('/about', {
+    authenticated: false,
+    cacheTtlMs: 300000,
+    cacheTags: ['aboutInfo'],
+  });
 }
 
 export function updateAboutInfo(payload) {
-  return request('/about', {
+  return mutate('/about', {
     method: 'PUT',
     body: JSON.stringify(payload),
-  });
+  }, ['aboutInfo']);
 }

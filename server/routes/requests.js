@@ -232,7 +232,7 @@ router.patch('/:requestCode', async (req, res) => {
     const incomingEvent = payload.event && typeof payload.event === 'object' ? payload.event : {};
     const event = { ...currentEvent };
     [
-      'title', 'venue', 'address', 'pax', 'date', 'endDate',
+      'title', 'eventType', 'venue', 'address', 'pax', 'date', 'endDate',
       'timeStart', 'timeEnd', 'deliveryMethod', 'packageSuggestion',
     ].forEach((key) => {
       if (incomingEvent[key] !== undefined) event[key] = incomingEvent[key];
@@ -240,6 +240,9 @@ router.patch('/:requestCode', async (req, res) => {
 
     if (!String(event.title || '').trim() || !String(event.venue || '').trim()) {
       return res.status(400).json({ error: 'Event title and venue are required.' });
+    }
+    if (!String(event.eventType || '').trim()) {
+      return res.status(400).json({ error: 'Please select an event type.' });
     }
     if (requestType === 'book' && !/^\d+$/.test(String(event.pax))) {
       return res.status(400).json({ error: 'Number of guests must be a whole, non-negative number.' });
@@ -539,8 +542,13 @@ router.post('/', async (req, res) => {
     }
 
     const requestCode = payload.id || `REQ-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 10)}`;
+    const eventType = String(payload.eventType || '').trim();
+    if (!eventType) {
+      return res.status(400).json({ error: 'Please select an event type.' });
+    }
     const event = {
       title: payload.title,
+      eventType,
       venue: payload.venue,
       ...(requestType === 'book' ? { pax: payload.pax } : {}),
       address: String(payload.address || '').trim(),

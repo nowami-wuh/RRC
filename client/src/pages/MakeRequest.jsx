@@ -14,9 +14,20 @@ function generateId(prefix = 'BK') {
   return `${prefix}-${random()}${random()}${number}`;
 }
 
-const EMPTY_FORM = { title: '', venue: '', address: '', packageSuggestion: '', pax: '', date: '', endDate: '', timeStart: '', timeEnd: '' };
+const EMPTY_FORM = { title: '', eventType: '', venue: '', address: '', packageSuggestion: '', pax: '', date: '', endDate: '', timeStart: '', timeEnd: '' };
 const REQUEST_DRAFT_PREFIX = 'rrc-request-draft:';
 const DEFAULT_SERVICE_AGREEMENT = 'By submitting a booking request, I confirm that the event details I provided are accurate. I understand that this request is subject to RRC availability and admin approval; submitting it does not confirm the booking. RRC will confirm the package, price, payment schedule, and event arrangements with me. I agree to coordinate with RRC and follow the final agreed terms.';
+const EVENT_TYPES = [
+  'Birthday',
+  'Wedding',
+  'Anniversary',
+  'Corporate event',
+  'School event',
+  'Concert or live performance',
+  'Community event',
+  'Religious event',
+  'Other',
+];
 
 const MARINDUQUE_LOCATIONS = {
   Boac: ['Agot', 'Agumaymayan', 'Amoingon', 'Apitong', 'Balagasan', 'Balaring', 'Balimbing', 'Balogo', 'Bamban', 'Bangbangalon', 'Bantad', 'Bantay', 'Bayuti', 'Binunga', 'Boi', 'Boton', 'Buliasnin', 'Bunganay', 'Caganhao', 'Canat', 'Catubugan', 'Cawit', 'Daig', 'Daypay', 'Duyay', 'Hinapulan', 'Ihatub', 'Isok I', 'Isok II Poblacion', 'Laylay', 'Lupac', 'Mahinhin', 'Mainit', 'Malbog', 'Maligaya', 'Malusak', 'Mansiwat', 'Mataas na Bayan', 'Maybo', 'Mercado', 'Murallon', 'Ogbac', 'Pawa', 'Pili', 'Poctoy', 'Poras', 'Puting Buhangin', 'Puyog', 'Sabong', 'San Miguel', 'Santol', 'Sawi', 'Tabi', 'Tabigue', 'Tagwak', 'Tambunan', 'Tampus', 'Tanza', 'Tugos', 'Tumagabok', 'Tumapon'],
@@ -140,6 +151,7 @@ export default function MakeRequest() {
     ? {
       ...EMPTY_FORM,
       title: editingEvent.title || '',
+      eventType: editingEvent.eventType || '',
       venue: editingEvent.venue || '',
       address: editingEvent.address || '',
       packageSuggestion: editingEvent.packageSuggestion || '',
@@ -149,11 +161,12 @@ export default function MakeRequest() {
       timeStart: editingEvent.timeStart || '',
       timeEnd: editingEvent.timeEnd || '',
     }
-    : requestDraft?.bookForm || EMPTY_FORM);
+    : { ...EMPTY_FORM, ...(requestDraft?.bookForm || {}) });
   const [rentForm, setRentForm] = useState(() => editingRequest?.type === 'rent'
     ? {
       ...EMPTY_FORM,
       title: editingEvent.title || '',
+      eventType: editingEvent.eventType || '',
       venue: editingEvent.venue || '',
       address: editingEvent.address || '',
       date: editingEvent.date || '',
@@ -161,7 +174,7 @@ export default function MakeRequest() {
       timeStart: editingEvent.timeStart || '',
       timeEnd: editingEvent.timeEnd || '',
     }
-    : requestDraft?.rentForm || EMPTY_FORM);
+    : { ...EMPTY_FORM, ...(requestDraft?.rentForm || {}) });
   const [venueLocation, setVenueLocation] = useState({
     book: editingRequest?.type === 'book'
       ? getSavedVenueLocation(editingEvent.venue)
@@ -528,7 +541,7 @@ export default function MakeRequest() {
       setError('Please sign in before submitting a request.');
       return;
     }
-    if (!form.title || !form.venue || !form.date || !form.timeStart || !form.timeEnd) {
+    if (!form.title || !form.eventType || !form.venue || !form.date || !form.timeStart || !form.timeEnd) {
       setError('Please fill out all required event details.');
       return;
     }
@@ -558,7 +571,7 @@ export default function MakeRequest() {
     const location = venueLocation[type];
     const barangay = findBarangay(location.city, location.barangay);
     if (!location.city || !barangay) {
-      setError('Please choose a city and select a valid barangay from the suggestions.');
+      setError('Please choose a city and barangay.');
       return;
     }
     if (form.date < getLocalDateString()) {
@@ -613,6 +626,7 @@ export default function MakeRequest() {
       id,
       customerId: user.id,
       title: form.title,
+      eventType: form.eventType,
       venue: `${barangay}, ${location.city}`,
       ...(type === 'rent' ? { deliveryMethod: rentDeliveryMethod } : {}),
       ...(type === 'book' ? { pax: form.pax } : {}),
@@ -636,6 +650,7 @@ export default function MakeRequest() {
       if (editRequestId && editRequestType === type) {
         const event = {
           title: form.title,
+          eventType: form.eventType,
           venue: `${barangay}, ${location.city}`,
           ...(type === 'rent' ? { deliveryMethod: rentDeliveryMethod } : {}),
           ...(type === 'book' ? { pax: form.pax, packageSuggestion: form.packageSuggestion } : {}),
@@ -715,7 +730,8 @@ export default function MakeRequest() {
   const renderFields = (formValues, setForm, formKey) => (
     <div className="form-fields">
       {[
-        { label: 'Title of Event', key: 'title', type: 'text' },
+        { label: 'Event name / title', key: 'title', type: 'text' },
+        { label: 'Event type', key: 'eventType', type: 'select' },
         ...(formKey === 'book' ? [{ label: 'No. of Guests', key: 'pax', type: 'number' }] : []),
         { label: formKey === 'book' ? 'Day Start' : 'Rental Start Date', key: 'date', type: 'date' },
         { label: formKey === 'book' ? 'Day End' : 'Rental End Date', key: 'endDate', type: 'date' },
@@ -724,31 +740,46 @@ export default function MakeRequest() {
       ].map(({ label, key, type }) => (
         <div className="field-row" key={key}>
           <label className="field-label" htmlFor={`${formKey}-${key}`}>{label}</label>
-          <input
-            id={`${formKey}-${key}`}
-            className="field-input"
-            type={type}
-            value={formValues[key]}
-            min={key === 'date'
-              ? getLocalDateString()
-              : key === 'endDate'
-                ? formValues.date || getLocalDateString()
-                : key === 'pax' ? '0' : undefined}
-            step={key === 'pax' ? '1' : undefined}
-            inputMode={key === 'pax' ? 'numeric' : undefined}
-            onChange={(e) => {
-              if (key === 'pax' && !/^\d*$/.test(e.target.value)) return;
-              const value = e.target.value;
-              setForm((prev) => ({
-                ...prev,
-                [key]: value,
-                ...(key === 'date'
-                  ? { endDate: value && prev.endDate >= value ? prev.endDate : value }
-                  : {}),
-              }));
-            }}
-            required
-          />
+          {type === 'select' ? (
+            <select
+              id={`${formKey}-${key}`}
+              className="field-input"
+              value={formValues[key] || ''}
+              onChange={(event) => setForm((prev) => ({ ...prev, [key]: event.target.value }))}
+              required
+            >
+              <option value="">Select event type</option>
+              {EVENT_TYPES.map((eventType) => (
+                <option key={eventType} value={eventType}>{eventType}</option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id={`${formKey}-${key}`}
+              className="field-input"
+              type={type}
+              value={formValues[key]}
+              min={key === 'date'
+                ? getLocalDateString()
+                : key === 'endDate'
+                  ? formValues.date || getLocalDateString()
+                  : key === 'pax' ? '0' : undefined}
+              step={key === 'pax' ? '1' : undefined}
+              inputMode={key === 'pax' ? 'numeric' : undefined}
+              onChange={(e) => {
+                if (key === 'pax' && !/^\d*$/.test(e.target.value)) return;
+                const value = e.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  [key]: value,
+                  ...(key === 'date'
+                    ? { endDate: value && prev.endDate >= value ? prev.endDate : value }
+                    : {}),
+                }));
+              }}
+              required
+            />
+          )}
         </div>
       ))}
       {formKey === 'book' && formValues.date && (() => {
@@ -793,23 +824,15 @@ export default function MakeRequest() {
             <option value="">Select location</option>
             {Object.keys(MARINDUQUE_LOCATIONS).map((city) => <option key={city} value={city}>{city}</option>)}
           </select>
-          <input
+          <select
             id={`${formKey}-venue-barangay`}
             className="field-input venue-barangay-input"
-            type="text"
-            list={`${formKey}-barangay-options`}
-            placeholder={venueLocation[formKey].city ? 'Start typing barangay...' : 'Select a location first'}
             value={venueLocation[formKey].barangay}
             disabled={!venueLocation[formKey].city}
             onChange={(event) => {
               const barangayValue = event.target.value;
               const city = venueLocation[formKey].city;
-              const cityBarangays = MARINDUQUE_LOCATIONS[city] || [];
               const selectedBarangay = findBarangay(city, barangayValue);
-              const isValidPrefix = !barangayValue || cityBarangays.some((barangay) =>
-                normalizeLocation(barangay).startsWith(normalizeLocation(barangayValue)),
-              );
-              if (!isValidPrefix) return;
               setVenueLocation((previous) => ({
                 ...previous,
                 [formKey]: { ...previous[formKey], barangay: barangayValue },
@@ -819,35 +842,28 @@ export default function MakeRequest() {
                 venue: selectedBarangay ? `${selectedBarangay}, ${city}` : '',
               }));
             }}
-            onBlur={() => {
-              const city = venueLocation[formKey].city;
-              const selectedBarangay = findBarangay(city, venueLocation[formKey].barangay);
-              if (selectedBarangay) return;
-              setVenueLocation((previous) => ({
-                ...previous,
-                [formKey]: { ...previous[formKey], barangay: '' },
-              }));
-              setForm((previous) => ({ ...previous, venue: '' }));
-            }}
             required
-          />
-          <datalist id={`${formKey}-barangay-options`}>
+          >
+            <option value="">
+              {venueLocation[formKey].city ? 'Select barangay' : 'Select a city first'}
+            </option>
             {(MARINDUQUE_LOCATIONS[venueLocation[formKey].city] || []).map((barangay) => (
-              <option key={barangay} value={barangay} />
+              <option key={barangay} value={barangay}>{barangay}</option>
             ))}
-          </datalist>
+          </select>
         </div>
       </div>
       <div className="field-row">
-        <label className="field-label" htmlFor={`${formKey}-address`}>Landmark / Full Address</label>
+        <label className="field-label" htmlFor={`${formKey}-address`}>Nearby landmark / directions (optional)</label>
         <input
           id={`${formKey}-address`}
           className="field-input"
           type="text"
-          placeholder="Street address, building, or nearby landmark (optional)"
+          placeholder="Add a landmark to help us find the selected barangay"
           value={formValues.address || ''}
           onChange={(event) => setForm((previous) => ({ ...previous, address: event.target.value }))}
         />
+        <div className="field-help">Choose the city and barangay above for the event address.</div>
       </div>
       {formKey === 'book' && (
         <>

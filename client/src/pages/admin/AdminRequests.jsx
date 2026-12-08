@@ -454,6 +454,7 @@ export default function AdminRequests() {
             },
             eventDetails: {
               name: req.event?.title || 'Event',
+              eventType: req.event?.eventType || '',
               date: eventSchedule.date,
               startDate: req.event?.date || '',
               endDate: req.event?.endDate || req.event?.date || '',
@@ -1496,6 +1497,9 @@ export default function AdminRequests() {
                 </h3>
                 <div className="details-box-body">
                   <p>{selectedBooking ? `Event: ${selectedBooking.booking.eventDetails.name}` : '—'}</p>
+                  {selectedBooking?.booking.eventDetails.eventType && (
+                    <p>Event type: {selectedBooking.booking.eventDetails.eventType}</p>
+                  )}
                   <p>{selectedBooking ? `Date: ${selectedBooking.booking.eventDetails.date}` : '—'}</p>
                   <p>{selectedBooking ? `Time: ${selectedBooking.booking.eventDetails.time}` : '—'}</p>
                   {isRentBooking && (

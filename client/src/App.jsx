@@ -15,6 +15,7 @@ import AdminRequests from './pages/admin/AdminRequests';
 import AdminInquiries from './pages/admin/AdminInquiries';
 import AdminInventory from './pages/admin/AdminInventory';
 import AdminPackages from './pages/admin/AdminPackages';
+import LandingPage from './pages/LandingPage';
 
 function RoleGuard({ role, children }) {
   const { user } = useAuth();
@@ -43,6 +44,23 @@ function LoginRedirect() {
   return <Navigate to={user.role === 'admin' ? '/admin' : '/'} replace />;
 }
 
+function CustomerRootRoute() {
+  const { user } = useAuth();
+  const location = useLocation();
+
+  if (!user && location.pathname === '/') {
+    return <LandingPage />;
+  }
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+  if (user.role !== 'customer') {
+    return <Navigate to={user.role === 'admin' ? '/admin' : '/login'} replace />;
+  }
+
+  return <Layout />;
+}
+
 function PackageRateRoute() {
   const { user } = useAuth();
 
@@ -53,7 +71,7 @@ function PackageRateRoute() {
   return (
     <div className="public-rates-shell">
       <header className="public-rates-header">
-        <Link to="/package-rate" className="public-rates-brand">
+        <Link to="/" className="public-rates-brand">
           <img src="/rrc-logo.jpg" alt="" />
           <span>RRC Lights &amp; Sounds</span>
         </Link>
@@ -72,7 +90,7 @@ export default function App() {
       <Route path="/package-rate" element={<PackageRateRoute />}>
         <Route index element={<PackageRate />} />
       </Route>
-      <Route path="/" element={<RoleGuard role="customer"><Layout /></RoleGuard>}>
+      <Route path="/" element={<CustomerRootRoute />}>
         <Route index element={<HomePage />} />
         <Route path="make-request" element={<MakeRequest />} />
         <Route path="my-requests" element={<MyRequests />} />

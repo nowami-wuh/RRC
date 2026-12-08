@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { touchPresence } from '../api/api';
+import { clearApiCache, touchPresence } from '../api/api';
 
 const AuthContext = createContext(null);
 const storageKey = 'rrc-auth-user';
@@ -17,11 +17,13 @@ export function AuthProvider({ children }) {
   });
 
   const login = (profile) => {
+    clearApiCache();
     setUser(profile);
     localStorage.setItem(storageKey, JSON.stringify(profile));
   };
 
   const logout = () => {
+    clearApiCache();
     setUser(null);
     localStorage.removeItem(storageKey);
   };
@@ -29,6 +31,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleSessionExpired = () => {
       const loginPath = user?.role === 'admin' ? '/admin/login' : '/login';
+      clearApiCache();
       setUser(null);
       localStorage.removeItem(storageKey);
       navigate(loginPath, {

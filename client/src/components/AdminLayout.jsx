@@ -90,6 +90,7 @@ export default function AdminLayout() {
   const location = useLocation();
   const { logout } = useAuth();
   const [pendingRequestCount, setPendingRequestCount] = useState(0);
+  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -117,6 +118,10 @@ export default function AdminLayout() {
     };
   }, []);
 
+  useEffect(() => {
+    setMobileNavigationOpen(false);
+  }, [location.pathname]);
+
   const handleLogout = () => {
     logout();
     navigate('/admin/login');
@@ -126,7 +131,7 @@ export default function AdminLayout() {
 
   return (
     <div className={`admin-shell${isChatPage ? ' chat-admin-shell' : ''}`}>
-      <aside className="sidebar">
+      <aside className={`sidebar${mobileNavigationOpen ? ' mobile-nav-open' : ''}`}>
         <div className="sidebar-header">
           <div className="sidebar-brand">
             <div className="sidebar-brand-icons">
@@ -139,6 +144,22 @@ export default function AdminLayout() {
             </h1>
           </div>
           <div className="sidebar-header-actions">
+            <button
+              type="button"
+              className="mobile-nav-toggle"
+              aria-controls="admin-navigation"
+              aria-expanded={mobileNavigationOpen}
+              aria-label={mobileNavigationOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              onClick={() => setMobileNavigationOpen((isOpen) => !isOpen)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                {mobileNavigationOpen ? (
+                  <path d="M6 6l12 12M18 6L6 18" />
+                ) : (
+                  <path d="M3 6h18M3 12h18M3 18h18" />
+                )}
+              </svg>
+            </button>
             <button
               className="logout-btn mobile-logout-btn"
               onClick={handleLogout}
@@ -153,14 +174,15 @@ export default function AdminLayout() {
             </button>
           </div>
         </div>
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" id="admin-navigation">
           {navItems.map((item) => (
             <NavLink
               key={item.path}
               to={item.path}
               end={item.end}
               onClick={(event) => {
-                if (item.path === '/admin/inquiries') {
+                setMobileNavigationOpen(false);
+                if (item.path === '/admin/inquiries' && location.pathname === item.path) {
                   event.preventDefault();
                   navigate(item.path, { replace: true, state: {} });
                 }

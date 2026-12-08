@@ -12,6 +12,7 @@ export default function RequestCard({ request }) {
       </div>
       <div className="request-card-body">
         <div className="request-row"><strong>Date:</strong> {formatDisplayDate(request.event.date)}</div>
+        {request.event.eventType && <div className="request-row"><strong>Event type:</strong> {request.event.eventType}</div>}
         <div className="request-row"><strong>Venue:</strong> {request.event.venue}</div>
         {request.type !== 'rent' && <div className="request-row"><strong>Guests:</strong> {request.event.pax}</div>}
         <div className="request-row"><strong>Time:</strong> {formatTime12Hour(request.event.timeStart)} - {formatTime12Hour(request.event.timeEnd)}</div>
