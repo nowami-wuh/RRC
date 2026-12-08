@@ -10,6 +10,10 @@ import {
   releaseEquipmentStock,
 } from '../inventoryHelpers.js';
 import {
+  calculateInventoryAvailability,
+  normalizeAvailabilityRange,
+} from '../inventoryAvailability.js';
+import {
   ACTIVE_BOOKING_STATUSES,
   DEFAULT_DAILY_BOOKING_LIMIT,
   getBookingCounts,
@@ -117,13 +121,26 @@ function formatRequest(row) {
 
 router.get('/inventory', async (req, res) => {
   try {
-    const rows = await query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC');
+    const range = normalizeAvailabilityRange(req.query.startDate, req.query.endDate || req.query.startDate);
+    if (range === undefined) {
+      return res.status(400).json({ error: 'A valid inventory date range is required.' });
+    }
+    const [rows, activeRequests] = await Promise.all([
+      query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC'),
+      range
+        ? query(`SELECT status, event_json, equipment_json FROM requests
+          WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
+        : Promise.resolve([]),
+    ]);
+    const availabilityRows = calculateInventoryAvailability(rows, activeRequests, range);
     res.json({
-      items: rows.map((row) => ({
+      items: availabilityRows.map((row) => ({
         id: row.item_code,
         category: row.category,
         name: row.name,
-        stock: row.stock,
+        stock: Math.max(0, Number(row.stock) || 0),
+        totalStock: row.totalStock,
+        availableForDate: row.availableForDate,
         requiresAuth: Boolean(row.requires_auth),
       })),
     });
@@ -342,6 +359,7 @@ router.post('/', async (req, res) => {
     if (endDate < payload.date) {
       return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
     }
+    const inventoryDateRange = { start: payload.date, end: endDate };
     const deliveryMethod = requestType === 'rent' && payload.deliveryMethod === 'delivery'
       ? 'delivery'
       : 'pickup';
@@ -371,7 +389,7 @@ router.post('/', async (req, res) => {
 
     if (requestType === 'book' && String(payload.packageSuggestion || '').trim()) {
       try {
-        await validatePackageInventory(String(payload.packageSuggestion).trim());
+        await validatePackageInventory(String(payload.packageSuggestion).trim(), inventoryDateRange);
       } catch (packageError) {
         return res.status(400).json({ error: packageError.message });
       }
@@ -379,7 +397,7 @@ router.post('/', async (req, res) => {
 
     // 1. Validate requested equipment quantities against current inventory
     try {
-      await validateEquipmentStock(equipmentItems);
+      await validateEquipmentStock(equipmentItems, inventoryDateRange);
     } catch (valErr) {
       return res.status(400).json({ error: valErr.message });
     }

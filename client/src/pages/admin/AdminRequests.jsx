@@ -973,6 +973,7 @@ export default function AdminRequests() {
             mobilization: billingBreakdown.mobFee,
             mobilizationFee: billingBreakdown.mobFee,
             deliveryFee: billingBreakdown.deliveryFee,
+            additionalCharges: billingBreakdown.additionalCharges,
             durationExtensionHours: billingBreakdown.durationExtensionHours,
             durationExtensionFee: billingBreakdown.durationExtensionFee,
             durationBaseHours: billingBreakdown.durationBaseHours,
@@ -1235,6 +1236,7 @@ export default function AdminRequests() {
       mobFee: 0,
       deliveryFee: 0,
       addonFee: 0,
+      additionalCharges: 0,
       durationBaseHours: 4,
       durationExtensionFee: 0,
       durationExtensionHours: 0,
@@ -1255,14 +1257,16 @@ export default function AdminRequests() {
     const addonFee = selectedAddonFee === null
       ? Number(booking.billing?.addonsTotal ?? booking.billing?.addonFee ?? booking.addonFee) || 0
       : selectedAddonFee;
+    const additionalCharges = Math.max(0, Number(booking.billing?.additionalCharges) || 0);
     const durationExtension = getDurationExtension(booking, pricingPackages);
-    const total = equipAmt + mobFee + deliveryFee + addonFee + durationExtension.fee;
+    const total = equipAmt + mobFee + deliveryFee + addonFee + additionalCharges + durationExtension.fee;
     return {
       equipAmt,
       promoPrice,
       mobFee,
       deliveryFee,
       addonFee,
+      additionalCharges,
       durationBaseHours: durationExtension.baseHours,
       durationExtensionFee: durationExtension.fee,
       durationExtensionHours: durationExtension.hours,
@@ -1769,6 +1773,30 @@ export default function AdminRequests() {
                       {(currentEquipment['ADD-ONS'] || []).map((item) => item.name).filter(Boolean).join(', ') || 'Selected equipment add-ons'}
                     </span>
                     <span className="billing-val">{peso(billingBreakdown.addonFee)}</span>
+                  </div>
+                  <div className="billing-row billing-row-details">
+                    <div className="billing-row-copy">
+                      <span className="billing-label">Additional Charges</span>
+                      <span className="billing-detail">Other agreed fees</span>
+                    </div>
+                    {selectedBooking.status === 'pending' ? (
+                      <input
+                        type="number"
+                        min="0"
+                        className="billing-fee-input"
+                        aria-label="Additional charges"
+                        value={billingBreakdown.additionalCharges}
+                        onChange={(event) => {
+                          const additionalCharges = Math.max(0, Number(event.target.value) || 0);
+                          updateBooking(selectedBooking.booking.id, (booking) => ({
+                            ...booking,
+                            billing: { ...(booking.billing || {}), additionalCharges },
+                          }));
+                        }}
+                      />
+                    ) : (
+                      <span className="billing-val">{peso(billingBreakdown.additionalCharges)}</span>
+                    )}
                   </div>
                   {billingBreakdown.durationExtensionFee > 0 && (
                     <div className="billing-row billing-row-details">

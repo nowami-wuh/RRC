@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS packages (
   promo INT NOT NULL,
   color VARCHAR(50) NOT NULL,
   groups_json LONGTEXT NOT NULL,
+  image_url VARCHAR(1000) NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -66,7 +66,7 @@ export default function AdminPackages() {
   const [collapsed, setCollapsed] = useState(new Set());
 
   // ── Edit Package Header modal ──
-  const HEADER_EMPTY = { show: false, pkgId: null, label: '', title: '', occasion: '', notes: '', price: '', promo: '', err: '' };
+  const HEADER_EMPTY = { show: false, pkgId: null, label: '', title: '', occasion: '', notes: '', imageUrl: '', price: '', promo: '', err: '' };
   const [headerModal, setHeaderModal] = useState(HEADER_EMPTY);
 
   // ── Add/Edit Equipment modal (inside a package) ──
@@ -142,6 +142,7 @@ export default function AdminPackages() {
       title: pkg.subtitle || '',
       occasion: pkg.occasion || '',
       notes: pkg.note || '',
+      imageUrl: pkg.imageUrl || '',
       price: pkg.price != null ? String(pkg.price) : '',
       promo: pkg.promo != null ? String(pkg.promo) : '',
       err: '',
@@ -149,8 +150,12 @@ export default function AdminPackages() {
   }
 
   async function saveHeader() {
-    const { pkgId, title, occasion, notes, price, promo } = headerModal;
+    const { pkgId, title, occasion, notes, imageUrl, price, promo } = headerModal;
     if (!title.trim()) { setHeaderModal((p) => ({ ...p, err: 'Title is required.' })); return; }
+    if (imageUrl.trim() && !/^https:\/\/\S+$/i.test(imageUrl.trim())) {
+      setHeaderModal((p) => ({ ...p, err: 'Use a valid HTTPS image URL.' }));
+      return;
+    }
     const priceNum = parseFloat(price);
     if (isNaN(priceNum) || priceNum < 0) { setHeaderModal((p) => ({ ...p, err: 'Enter a valid price.' })); return; }
     setSaving(true);
@@ -160,6 +165,7 @@ export default function AdminPackages() {
         subtitle: title.trim(),
         occasion: occasion.trim(),
         note: notes.trim(),
+        imageUrl: imageUrl.trim(),
         price: priceNum,
         promo: promo ? parseFloat(promo) : 0,
         groups: pkg?.groups || [],
@@ -730,6 +736,14 @@ export default function AdminPackages() {
               value={headerModal.notes}
               onChange={(e) => setHeaderModal((p) => ({ ...p, notes: e.target.value }))}
               placeholder="Package notes…"
+            />
+            <label className="m-label" style={{ marginTop: 14 }}>Package Photo URL (HTTPS)</label>
+            <input
+              type="url"
+              className="m-input"
+              value={headerModal.imageUrl}
+              onChange={(e) => setHeaderModal((p) => ({ ...p, imageUrl: e.target.value }))}
+              placeholder="https://…"
             />
             <div className="apm-mrow">
               <div style={{ flex: 1 }}>

@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import { fetchPackages } from '../api/api';
 import '../styles/package-rate.css';
 
+function getLocalDateString() {
+  const today = new Date();
+  return [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
 function peso(n) {
   return Number(n).toLocaleString('en-PH', {
     minimumFractionDigits: 2,
@@ -13,20 +22,36 @@ export default function PackageRate() {
   const [allPackages, setAllPackages] = useState([]);
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState('');
+  const [inventory, setInventory]     = useState([]);
+  const [inventoryError, setInventoryError] = useState('');
+  const [availabilityDate, setAvailabilityDate] = useState(getLocalDateString);
   const [activeTab, setActiveTab]     = useState('packages');
   const [collapsed, setCollapsed]     = useState(new Set());
 
   useEffect(() => {
-    fetchPackages()
+    let active = true;
+    setLoading(true);
+    setError('');
+    setInventory([]);
+    fetchPackages(availabilityDate)
       .then((data) => {
-        setAllPackages(data.packages || []);
-        setLoading(false);
+        if (active) {
+          setAllPackages(data.packages || []);
+          setInventory(data.inventory || []);
+          setInventoryError('');
+        }
       })
       .catch((err) => {
-        setError(err.message || 'Failed to load package rates.');
-        setLoading(false);
+        if (active) {
+          setError(err.message || 'Failed to load package rates.');
+          setInventoryError(err.message || 'Unable to load equipment availability.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-  }, []);
+    return () => { active = false; };
+  }, [availabilityDate]);
 
   const mainPackages    = allPackages.filter((p) => p.section === 'cosupplier');
   const equipmentAddons = allPackages.filter((p) => p.section === 'equipment');
@@ -74,6 +99,24 @@ export default function PackageRate() {
       </div>
 
       <div className="tab-body">
+        <div className="availability-date-filter">
+          <label htmlFor="availability-date">Check availability for</label>
+          <input
+            id="availability-date"
+            type="date"
+            min={getLocalDateString()}
+            value={availabilityDate}
+            onChange={(event) => {
+              setAvailabilityDate(event.target.value);
+              setInventoryError('');
+            }}
+          />
+          <span>
+            {availabilityDate
+              ? `Quantities shown for ${availabilityDate}.`
+              : 'Quantities show current stock.'}
+          </span>
+        </div>
         {loading && <p style={{ color: '#666', fontStyle: 'italic' }}>Loading package rates…</p>}
         {error && <p style={{ color: '#c62828' }}>{error}</p>}
 
@@ -139,8 +182,8 @@ export default function PackageRate() {
                                 return (
                                   <div key={iIdx} className="equip-row">
                                     <span className="equip-name">{item.name}</span>
-                                    <span className="qty-val">
-                                      {qNum} / {item.available == null ? '—' : item.available}
+                                    <span className="qty-val" title={`Requires ${qNum}; ${item.totalStock ?? '—'} total in stock`}>
+                                      {qNum} required · {item.available == null ? '—' : item.available} available
                                     </span>
                                     <span className="equip-unit">{qUnit}</span>
                                   </div>
@@ -218,6 +261,38 @@ export default function PackageRate() {
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div className="addon-card inventory-availability-card">
+              <div className="addon-card-header">
+                <span>Equipment available to rent</span>
+                <span>{availabilityDate || 'Current stock'}</span>
+              </div>
+              {inventoryError && <p className="inventory-availability-error" role="alert">{inventoryError}</p>}
+              {!inventoryError && inventory.length === 0 && !loading && (
+                <p className="inventory-availability-empty">No rental equipment is currently listed.</p>
+              )}
+              {inventory.length > 0 && (
+                <div className="inventory-availability-list">
+                  {inventory.map((item) => {
+                    const available = Number(item.availableForDate ?? item.stock) || 0;
+                    return (
+                      <div className="inventory-availability-row" key={item.id}>
+                        <span className="inventory-availability-name">
+                          <strong>{item.name}</strong>
+                          <small>{item.category}</small>
+                        </span>
+                        <span className={available > 0 ? 'inventory-in-stock' : 'inventory-out-of-stock'}>
+                          {available} available
+                        </span>
+                        <span className="inventory-total-stock">
+                          {item.totalStock ?? item.stock} total
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}

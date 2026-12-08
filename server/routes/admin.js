@@ -282,6 +282,13 @@ router.patch('/requests/:requestCode', async (req, res) => {
 
     const oldEquipment = parseEquipmentList(currentReq.equipment_json);
     const newEquipment = equipment !== undefined ? parseEquipmentList(equipment) : oldEquipment;
+    const inventoryEvent = event !== undefined ? event : parseJson(currentReq.event_json, {});
+    const inventoryStartDate = String(inventoryEvent.date || inventoryEvent.startDate || '');
+    const inventoryEndDate = String(inventoryEvent.endDate || inventoryStartDate);
+    const inventoryDateRange = /^\d{4}-\d{2}-\d{2}$/.test(inventoryStartDate)
+      && /^\d{4}-\d{2}-\d{2}$/.test(inventoryEndDate)
+      ? { start: inventoryStartDate, end: inventoryEndDate < inventoryStartDate ? inventoryStartDate : inventoryEndDate }
+      : null;
 
     if (oldIsActive && !newIsActive) {
       // Transitioning from active to cancelled/denied -> Release stock
@@ -289,7 +296,7 @@ router.patch('/requests/:requestCode', async (req, res) => {
     } else if (!oldIsActive && newIsActive) {
       // Transitioning from cancelled/denied to active -> Validate & reserve stock
       try {
-        await validateEquipmentStock(newEquipment);
+        await validateEquipmentStock(newEquipment, inventoryDateRange, requestCode);
       } catch (valErr) {
         return res.status(400).json({ error: valErr.message });
       }
@@ -298,7 +305,7 @@ router.patch('/requests/:requestCode', async (req, res) => {
       // Active request with modified equipment -> Re-calculate reservation
       await releaseEquipmentStock(oldEquipment);
       try {
-        await validateEquipmentStock(newEquipment);
+        await validateEquipmentStock(newEquipment, inventoryDateRange, requestCode);
       } catch (valErr) {
         // Rollback old equipment reservation if validation fails
         await reserveEquipmentStock(oldEquipment).catch(() => {});
@@ -561,7 +568,7 @@ router.get('/inventory', async (req, res) => {
           id: row.item_code,
           category: row.category,
           name: row.name,
-          stock: row.stock,
+          stock: Math.max(0, Number(row.stock) || 0),
           requiresAuth: Boolean(row.requires_auth),
           notes: row.notes,
           inUseUnitIds,
@@ -599,7 +606,7 @@ router.patch('/inventory/:itemCode', async (req, res) => {
             id: row.item_code,
             category: row.category,
             name: row.name,
-            stock: row.stock,
+            stock: Math.max(0, Number(row.stock) || 0),
             requiresAuth: Boolean(row.requires_auth),
             notes: row.notes,
           }
@@ -669,6 +676,7 @@ router.get('/packages', async (req, res) => {
       price: Number(row.price),
       promo: Number(row.promo),
       color: row.color,
+      imageUrl: row.image_url || null,
       groups: parseJson(row.groups_json, []),
     }));
     res.json({
@@ -683,8 +691,8 @@ router.post('/packages', async (req, res) => {
   try {
     const payload = req.body || {};
     await execute(
-      'INSERT INTO packages (section, name, subtitle, occasion, note, price, promo, color, groups_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [payload.section, payload.name, payload.subtitle, payload.occasion, payload.note, payload.price, payload.promo, payload.color, safeJson(payload.groups || [])],
+      'INSERT INTO packages (section, name, subtitle, occasion, note, price, promo, color, groups_json, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [payload.section, payload.name, payload.subtitle, payload.occasion, payload.note, payload.price, payload.promo, payload.color, safeJson(payload.groups || []), payload.imageUrl || null],
     );
     res.status(201).json({ ok: true });
   } catch (error) {
@@ -708,6 +716,7 @@ router.patch('/packages/:id', async (req, res) => {
     if (payload.promo !== undefined) { updates.push('promo = ?'); params.push(payload.promo); }
     if (payload.color !== undefined) { updates.push('color = ?'); params.push(payload.color); }
     if (payload.groups !== undefined) { updates.push('groups_json = ?'); params.push(safeJson(payload.groups)); }
+    if (payload.imageUrl !== undefined) { updates.push('image_url = ?'); params.push(payload.imageUrl || null); }
 
     if (updates.length > 0) {
       params.push(parseInt(id, 10));

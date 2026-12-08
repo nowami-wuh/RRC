@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { recommendPackage } from './packageRecommendation.js';
+import { getPackagesForGuestCount, recommendPackage } from './packageRecommendation.js';
 
 const packages = [
   { name: 'Package C', note: 'for indoor/outdoor with up to 500 pax' },
@@ -23,4 +23,15 @@ test('marks guest counts above the largest listed package capacity', () => {
 test('does not recommend a package before a valid guest count is entered', () => {
   assert.equal(recommendPackage(packages, ''), null);
   assert.equal(recommendPackage(packages, '100.5'), null);
+});
+
+test('limits package choices to capacities that fit the entered guest count', () => {
+  assert.deepEqual(
+    getPackagesForGuestCount(packages, '100').map((pkg) => pkg.name),
+    ['Package B', 'Package C'],
+  );
+  assert.deepEqual(
+    getPackagesForGuestCount(packages, '').map((pkg) => pkg.name),
+    ['Package C', 'Package A', 'Package B'],
+  );
 });

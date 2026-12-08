@@ -289,6 +289,7 @@ function BillingSection({ billing, pkg, status, payment, onSendReceipt }) {
   const addonsTotal  = Number(b.addonsTotal)  || 0;
   const mobilization = Number(b.mobilization) || 0;
   const deliveryFee  = Number(b.deliveryFee) || 0;
+  const additionalCharges = Math.max(0, Number(b.additionalCharges) || 0);
   const extensionHrs = Number(b.durationExtensionHours ?? b.extensionHours) || 0;
   const extensionAmt = Number(b.durationExtensionFee ?? b.extensionFee) || extensionHrs * (Number(b.extensionRate) || 2500);
   const extensionRate = Number(b.extensionRate) || (extensionHrs > 0 ? extensionAmt / extensionHrs : 2500);
@@ -297,7 +298,7 @@ function BillingSection({ billing, pkg, status, payment, onSendReceipt }) {
   const isApproved = ['approved', 'awaitingpayment'].includes(status?.toLowerCase());
 
   const effectiveBase = promoApplied && promoPrice > 0 ? promoPrice : basePrice;
-  const total = effectiveBase + addonsTotal + mobilization + deliveryFee + extensionAmt;
+  const total = effectiveBase + addonsTotal + mobilization + deliveryFee + additionalCharges + extensionAmt;
   const requiredDownpayment = total * 0.2;
   const balance = Boolean(b.fullyPaid) ? 0 : total - downpayment;
   const packageLabel = pkg?.name && !/undefined/i.test(String(pkg.name))
@@ -359,6 +360,13 @@ function BillingSection({ billing, pkg, status, payment, onSendReceipt }) {
             <span className="billing-label">Delivery Fee</span>
             <span className="billing-detail">Delivery to the event location</span>
             <span className="billing-value">{formatCurrency(deliveryFee)}</span>
+          </div>
+        )}
+        {additionalCharges > 0 && (
+          <div className="billing-row billing-row-details">
+            <span className="billing-label">Additional Charges</span>
+            <span className="billing-detail">Other agreed fees</span>
+            <span className="billing-value">{formatCurrency(additionalCharges)}</span>
           </div>
         )}
         {extensionHrs > 0 && (

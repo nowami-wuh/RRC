@@ -97,8 +97,12 @@ export function fetchRequests(customerId) {
   return request(customerId ? `/requests?customerId=${encodeURIComponent(customerId)}` : '/requests');
 }
 
-export function fetchInventory() {
-  return request('/requests/inventory');
+export function fetchInventory(startDate, endDate = startDate) {
+  const params = new URLSearchParams();
+  if (startDate) params.set('startDate', startDate);
+  if (endDate) params.set('endDate', endDate);
+  const query = params.toString();
+  return request(`/requests/inventory${query ? `?${query}` : ''}`);
 }
 
 export function createRequest(payload) {
@@ -137,8 +141,12 @@ export function markAllNotificationsRead(customerId) {
 }
 
 
-export function fetchPackages() {
-  return request('/packages', { cache: 'no-store', authenticated: false });
+export function fetchPackages(startDate, endDate = startDate) {
+  const params = new URLSearchParams();
+  if (startDate) params.set('startDate', startDate);
+  if (endDate) params.set('endDate', endDate);
+  const query = params.toString();
+  return request(`/packages${query ? `?${query}` : ''}`, { cache: 'no-store', authenticated: false });
 }
 
 export function fetchUser(userId) {

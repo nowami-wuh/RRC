@@ -114,9 +114,11 @@ export async function ensureDatabaseSchema() {
       promo INT NOT NULL,
       color VARCHAR(50) NOT NULL,
       groups_json LONGTEXT NOT NULL,
+      image_url VARCHAR(1000) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  await addColumnIfMissing('ALTER TABLE packages ADD COLUMN image_url VARCHAR(1000) NULL AFTER groups_json');
 
   await execute(`
     CREATE TABLE IF NOT EXISTS requests (

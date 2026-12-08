@@ -112,6 +112,26 @@
 
 /* ── Tab Body ── */
 .tab-body { flex: 1; padding: 22px 32px 40px; }
+.availability-date-filter {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 18px;
+    padding: 12px 16px;
+    border: 1px solid #d5dced;
+    border-radius: 10px;
+    background: white;
+    color: var(--text-dark);
+    font-size: 13px;
+}
+.availability-date-filter label { font-family: 'Garet Heavy', sans-serif; }
+.availability-date-filter input {
+    padding: 7px 9px;
+    border: 1px solid #bbc6d8;
+    border-radius: 6px;
+    font: inherit;
+}
+.availability-date-filter span { color: var(--text-gray); }
 .tab-panel { display: none; flex-direction: column; gap: 20px; animation: fadeTab 0.22s ease; }
 .tab-panel.active { display: flex; }
 @keyframes fadeTab {
@@ -289,6 +309,26 @@
 .addon-price-block { text-align: right; }
 .addon-price { font-size: 15px; font-family: 'Garet Heavy', sans-serif; color: var(--text-dark); white-space: nowrap; }
 .addon-promo { font-size: 12px; color: var(--dark-blue); white-space: nowrap; }
+.inventory-availability-list { display: flex; flex-direction: column; }
+.inventory-availability-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(100px, auto) minmax(80px, auto);
+    align-items: center;
+    gap: 14px;
+    padding: 12px 22px;
+    border-bottom: 1px solid #f0f0f0;
+    font-size: 13px;
+}
+.inventory-availability-row:last-child { border-bottom: none; }
+.inventory-availability-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inventory-availability-name strong { overflow-wrap: anywhere; }
+.inventory-availability-name small,
+.inventory-total-stock { color: var(--text-gray); font-size: 11px; }
+.inventory-in-stock { color: var(--green); font-family: 'Garet Heavy', sans-serif; text-align: right; }
+.inventory-out-of-stock { color: var(--red); font-family: 'Garet Heavy', sans-serif; text-align: right; }
+.inventory-total-stock { text-align: right; }
+.inventory-availability-error,
+.inventory-availability-empty { padding: 12px 22px; color: var(--text-gray); font-size: 13px; }
 
 /* ══════════════════════════════
    MISCELLANEOUS TAB
@@ -353,6 +393,7 @@
     .tab-body { padding: 16px; }
     .package-header-strip { flex-wrap: wrap; }
     .addon-row { flex-wrap: wrap; }
+    .availability-date-filter { align-items: flex-start; flex-direction: column; }
 }
 @media (max-width: 480px) {
     .public-rates-header { padding: 10px; }
@@ -363,6 +404,8 @@
     .top-tab { font-size: 13px; }
     .top-tab-track { margin: 0 10px; }
     .tab-body { padding: 12px 10px; }
+    .inventory-availability-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; }
+    .inventory-total-stock { grid-column: 2; }
     .package-card-tab { font-size: 14px; padding: 10px 18px; }
     .package-rate-page .package-content { padding: 14px 12px 16px; }
     .package-rate-page .equip-table-wrap { padding: 10px 8px; }
