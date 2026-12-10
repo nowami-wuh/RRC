@@ -427,6 +427,10 @@ export default function AdminRequests() {
   const [rejectReasonError, setRejectReasonError] = useState('');
   const longPressTimersRef = useRef(new Map());
 
+  useEffect(() => {
+    setApprovalError('');
+  }, [currentEquipment]);
+
   // Populate the page from persisted requests; never expose sample bookings as actionable data.
   useEffect(() => {
     Promise.allSettled([

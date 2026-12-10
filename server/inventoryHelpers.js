@@ -132,8 +132,7 @@ function inventoryLookup(itemCode) {
 }
 
 /**
- * Validates that each item in requested equipment exists and has sufficient stock.
- * Throws an Error if any item has insufficient stock or is not found.
+ * Validates requested equipment and reports every missing or insufficient item together.
  */
 export async function validateEquipmentStock(equipmentItems, range, excludeRequestCode) {
   const [inventoryRows, activeRequests] = await Promise.all([

@@ -71,9 +71,11 @@ test('reports every insufficient equipment item together and aggregates duplicat
     { itemCode: 'INV-MIXER', name: 'Mixer', qty: 1 },
     { itemCode: 'INV-MIXER', name: 'Mixer', qty: 1 },
     { itemCode: 'INV-LIGHT', name: 'Lights', qty: 8 },
+    { itemCode: 'INV-OK', name: 'Speakers', qty: 2 },
   ], [
     { item_code: 'INV-MIXER', name: 'Mixer', stock: 1, availableForDate: 1 },
     { item_code: 'INV-LIGHT', name: 'Lights', stock: 2, availableForDate: 2 },
+    { item_code: 'INV-OK', name: 'Speakers', stock: 4, availableForDate: 4 },
   ]);
 
   assert.deepEqual(issues, [
