@@ -235,8 +235,11 @@ export default function MakeRequest() {
   const [agreementLoadError, setAgreementLoadError] = useState('');
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [agreementAccepted, setAgreementAccepted] = useState(false);
+  const [agreementRead, setAgreementRead] = useState(false);
+  const agreementCopyRef = useRef(null);
 
   useEffect(() => {
+    if (submitted) return;
     try {
       const key = `${REQUEST_DRAFT_PREFIX}${user?.id || 'guest'}`;
       localStorage.setItem(key, JSON.stringify({
@@ -271,6 +274,7 @@ export default function MakeRequest() {
     rentForm,
     requestId,
     selectedEquipment,
+    submitted,
     user?.id,
     venueLocation,
   ]);
@@ -346,6 +350,13 @@ export default function MakeRequest() {
       .catch((err) => setAgreementLoadError(err.message || 'Unable to load the service agreement.'))
       .finally(() => setAgreementLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!agreementOpen || !agreementCopyRef.current) return;
+    const agreementCopy = agreementCopyRef.current;
+    agreementCopy.scrollTop = 0;
+    setAgreementRead(agreementCopy.scrollHeight <= agreementCopy.clientHeight + 1);
+  }, [agreementOpen, serviceAgreement]);
 
   useEffect(() => {
     let active = true;
@@ -526,6 +537,8 @@ export default function MakeRequest() {
     setSelectedEquipment({});
     setSearchTerm('');
     setDropdownOpen(false);
+    setOpenGroups({});
+    setPackageManuallySelected(false);
     setError('');
     setBookingId(generateId('BK'));
     setRequestId(generateId('RQ'));
@@ -608,10 +621,11 @@ export default function MakeRequest() {
     }
     if (type === 'book' && !editRequestId && !hasAcceptedAgreement) {
       setAgreementAccepted(false);
+      setAgreementRead(false);
       setAgreementOpen(true);
       return;
     }
-    if (type === 'book' && !editRequestId && !agreementAccepted) {
+    if (type === 'book' && !editRequestId && (!agreementAccepted || !agreementRead)) {
       return;
     }
 
@@ -643,6 +657,7 @@ export default function MakeRequest() {
       serviceAgreementAccepted: type === 'book' && !editRequestId && agreementAccepted,
     };
 
+    const wasUpdate = Boolean(editRequestId);
     setSubmitting(true);
     setError('');
     setAgreementOpen(false);
@@ -668,8 +683,8 @@ export default function MakeRequest() {
       } else {
         await createRequest(payload);
       }
-      removeRequestDraft(user?.id);
-      setSubmitted({ type, id, updated: Boolean(editRequestId) });
+      resetFormState();
+      setSubmitted({ type, id, updated: wasUpdate });
     } catch (err) {
       setError(err.message || 'Unable to submit request. Please try again.');
     } finally {
@@ -714,7 +729,6 @@ export default function MakeRequest() {
                 className="success-btn secondary"
                 onClick={() => {
                   setSubmitted(null);
-                  resetFormState();
                 }}
               >
                 Make Another Request
@@ -1343,11 +1357,26 @@ export default function MakeRequest() {
                 ×
               </button>
               <h2 id="agreement-modal-title">Service Agreement</h2>
-              <div className="agreement-modal-copy">{serviceAgreement}</div>
+              <div
+                className="agreement-modal-copy"
+                ref={agreementCopyRef}
+                onScroll={(event) => {
+                  const copy = event.currentTarget;
+                  if (copy.scrollTop + copy.clientHeight >= copy.scrollHeight - 2) {
+                    setAgreementRead(true);
+                  }
+                }}
+              >
+                {serviceAgreement}
+              </div>
+              {!agreementRead && (
+                <p className="agreement-scroll-hint">Scroll to the end of the agreement to continue.</p>
+              )}
               <label className="agreement-accept-row">
                 <input
                   type="checkbox"
                   checked={agreementAccepted}
+                  disabled={!agreementRead || submitting}
                   onChange={(event) => setAgreementAccepted(event.target.checked)}
                 />
                 <span>I have read and agree to the service agreement.</span>
@@ -1365,7 +1394,7 @@ export default function MakeRequest() {
                   type="button"
                   className="agreement-accept-btn"
                   onClick={() => handleSubmit('book', true)}
-                  disabled={!agreementAccepted || submitting}
+                  disabled={!agreementRead || !agreementAccepted || submitting}
                 >
                   {submitting ? 'SUBMITTING...' : 'AGREE & SUBMIT BOOKING'}
                 </button>

@@ -1127,6 +1127,7 @@
 .agreement-modal-copy {
   max-height: 42vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
   border: 1px solid #d5dced;
   border-radius: 8px;
@@ -1136,6 +1137,12 @@
   font-size: 14px;
   line-height: 1.7;
   white-space: pre-wrap;
+}
+
+.agreement-scroll-hint {
+  margin: 8px 0 0;
+  color: var(--text-gray);
+  font-size: 12px;
 }
 
 .agreement-modal-close {
