@@ -11,6 +11,13 @@ function formatPrice(value) {
   });
 }
 
+function formatPaxLabel(label) {
+  const match = label.match(/^(.*?)(\d+(?:[–-]\d+)?\+?)(.*)$/);
+  if (!match) return label;
+
+  return <>{match[1]}<strong>{match[2]}</strong>{match[3]}</>;
+}
+
 export default function LandingPage() {
   const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -109,7 +116,7 @@ export default function LandingPage() {
                       <h3>{pkg.name}</h3>
                       {pkg.subtitle && <p className="landing-package-subtitle">{pkg.subtitle}</p>}
                       {paxLabel && (
-                        <p className="landing-package-capacity">{paxLabel}</p>
+                        <p className="landing-package-capacity">{formatPaxLabel(paxLabel)}</p>
                       )}
                       <div className="landing-package-price">
                         <strong>₱{formatPrice(price)}</strong>

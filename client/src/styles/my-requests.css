@@ -216,7 +216,7 @@
   letter-spacing: 0.5px;
 }
 
-.card-date-requested {
+.card-event-date {
   font-size: 13px;
   color: var(--text-gray);
 }
@@ -1340,6 +1340,6 @@
   .requests-wrapper   { padding: 10px 8px; }
   .card-top           { padding: 12px 12px 10px; }
   .card-id            { font-size: 15px; }
-  .card-date-requested { font-size: 11px; }
+  .card-event-date     { font-size: 11px; }
   .status-badge       { font-size: 11px; padding: 4px 10px; }
 }
