@@ -1,6 +1,25 @@
-import { execute, query, safeJson } from './db.js';
+import { execute, query, safeJson, transaction } from './db.js';
 import { hashPassword } from './passwords.js';
 import { DEFAULT_DAILY_BOOKING_LIMIT } from './bookingCapacity.js';
+import { parseEquipmentList, releaseEquipmentStock } from './inventoryHelpers.js';
+
+async function releasePendingRequestReservations() {
+  await transaction(async (connection) => {
+    const [migration] = await connection.execute(
+      'INSERT IGNORE INTO schema_migrations (migration_key) VALUES (?)',
+      ['pending_inventory_reservations_released'],
+    );
+    if (!migration.affectedRows) return;
+
+    await connection.execute('SELECT id FROM inventory_items ORDER BY id ASC FOR UPDATE');
+    const [pendingRequests] = await connection.execute(
+      "SELECT equipment_json FROM requests WHERE LOWER(status) = 'pending' FOR UPDATE",
+    );
+    for (const request of pendingRequests) {
+      await releaseEquipmentStock(parseEquipmentList(request.equipment_json), connection);
+    }
+  });
+}
 
 async function addColumnIfMissing(sql) {
   try {
@@ -88,6 +107,13 @@ export async function ensureDatabaseSchema() {
       event_date DATE NOT NULL UNIQUE,
       events_json LONGTEXT NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await execute(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      migration_key VARCHAR(120) PRIMARY KEY,
+      applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
 
@@ -266,6 +292,7 @@ export async function ensureDatabaseSchema() {
     await addColumnIfMissing(`ALTER TABLE about_info ADD COLUMN ${column} ${definition}`);
   }
   await assertRequestStatusSchema();
+  await releasePendingRequestReservations();
 }
 
 async function seedAuthData() {

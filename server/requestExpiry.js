@@ -172,10 +172,14 @@ async function expireRequest(request, reason, guardedUpdate) {
   const result = await execute(guardedUpdate, [reason, request.request_code, request.status]);
   if (!result.affectedRows) return;
 
-  try {
-    await releaseEquipmentStock(parseEquipmentList(request.equipment_json));
-  } catch (error) {
-    console.error(`Failed to release inventory for expired request ${request.request_code}:`, error.message);
+  if (['approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid']
+      .includes(String(request.status || '').toLowerCase())
+      && !request.inventory_released_at) {
+    try {
+      await releaseEquipmentStock(parseEquipmentList(request.equipment_json));
+    } catch (error) {
+      console.error(`Failed to release inventory for expired request ${request.request_code}:`, error.message);
+    }
   }
   await notifyExpiredRequest(request, reason);
 }

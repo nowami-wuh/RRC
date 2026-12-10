@@ -1,5 +1,4 @@
 const ACTIVE_STATUSES = new Set([
-  'pending',
   'approved',
   'awaitingpayment',
   'upcoming',
@@ -37,6 +36,18 @@ function getEquipmentItems(value) {
     name: String(item?.name || '').trim().toLowerCase(),
     qty: Math.max(0, Number.parseInt(item?.qty ?? item?.quantity ?? 0, 10) || 0),
   })).filter((item) => (item.itemCode || item.name) && item.qty > 0);
+}
+
+function getOperationalUnitCount(row) {
+  if (row.notes == null || row.notes === '') return null;
+  const units = parseJson(row.notes, null);
+  if (!Array.isArray(units)) return null;
+
+  return units.reduce((count, unit) => {
+    if (!unit || typeof unit !== 'object') return count;
+    const condition = String(unit.condition || '').trim().toLowerCase();
+    return count + (condition === 'inoperational' || condition === 'inoperative' ? 0 : 1);
+  }, 0);
 }
 
 function parseTimeMinutes(value) {
@@ -162,7 +173,10 @@ export function calculateInventoryAvailability(inventoryRows, activeRequests, ra
   return inventoryRows.map((row) => {
     const stock = Number(row.stock) || 0;
     const itemCode = String(row.item_code || row.id || '');
-    const totalStock = Math.max(0, stock + (totalReserved.get(itemCode) || 0));
+    const operationalUnitCount = getOperationalUnitCount(row);
+    const totalStock = operationalUnitCount === null
+      ? Math.max(0, stock + (totalReserved.get(itemCode) || 0))
+      : operationalUnitCount;
     return {
       ...row,
       totalStock,

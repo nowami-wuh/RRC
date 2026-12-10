@@ -13,7 +13,7 @@ const inventory = [{ item_code: 'INV-1', stock: 4 }];
 test('calculates remaining inventory for an overlapping date range', () => {
   const requests = [
     {
-      status: 'pending',
+      status: 'approved',
       event_json: JSON.stringify({ date: '2026-07-10', endDate: '2026-07-12' }),
       equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
     },
@@ -38,6 +38,45 @@ test('calculates remaining inventory for an overlapping date range', () => {
   assert.equal(sameDate[0].totalStock, 7);
   assert.equal(sameDate[0].availableForDate, 5);
   assert.equal(laterDate[0].availableForDate, 6);
+});
+
+test('pending requests do not reserve equipment, while approved requests reserve only overlapping dates', () => {
+  const result = calculateInventoryAvailability(
+    [{ item_code: 'INV-1', stock: 1 }],
+    [
+      {
+        status: 'pending',
+        event_json: JSON.stringify({ date: '2026-07-10' }),
+        equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
+      },
+      {
+        status: 'approved',
+        event_json: JSON.stringify({ date: '2026-07-11' }),
+        equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
+      },
+    ],
+    normalizeAvailabilityRange('2026-07-10'),
+  );
+  const approvedDate = calculateInventoryAvailability(
+    [{ item_code: 'INV-1', stock: 1 }],
+    [
+      {
+        status: 'pending',
+        event_json: JSON.stringify({ date: '2026-07-10' }),
+        equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
+      },
+      {
+        status: 'approved',
+        event_json: JSON.stringify({ date: '2026-07-11' }),
+        equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
+      },
+    ],
+    normalizeAvailabilityRange('2026-07-11'),
+  );
+
+  assert.equal(result[0].totalStock, 3);
+  assert.equal(result[0].availableForDate, 3);
+  assert.equal(approvedDate[0].availableForDate, 1);
 });
 
 test('accounts for unreleased completed reservations and ignores released or inactive requests', () => {
@@ -137,6 +176,40 @@ test('preserves physical stock when non-overlapping reservations drive the stock
 
   assert.equal(result[0].totalStock, 10);
   assert.equal(result[0].availableForDate, 2);
+});
+
+test('uses operational unit records as physical stock without adding reservations twice', () => {
+  const units = [
+    ...Array.from({ length: 14 }, (_, index) => ({ id: `OP-${index + 1}`, condition: 'Operational' })),
+    ...Array.from({ length: 2 }, (_, index) => ({ id: `INOP-${index + 1}`, condition: 'Inoperational' })),
+  ];
+  const result = calculateInventoryAvailability(
+    [{ item_code: 'INV-1', stock: 14, notes: JSON.stringify(units) }],
+    [{
+      status: 'approved',
+      event_json: JSON.stringify({ date: '2026-07-11' }),
+      equipment_json: JSON.stringify([{ id: 'INV-1', qty: 16 }]),
+    }],
+    normalizeAvailabilityRange('2026-07-10'),
+  );
+
+  assert.equal(result[0].totalStock, 14);
+  assert.equal(result[0].availableForDate, 14);
+});
+
+test('an empty tracked unit list reports no physical stock', () => {
+  const result = calculateInventoryAvailability(
+    [{ item_code: 'INV-1', stock: 0, notes: '[]' }],
+    [{
+      status: 'approved',
+      event_json: JSON.stringify({ date: '2026-07-11' }),
+      equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
+    }],
+    normalizeAvailabilityRange('2026-07-10'),
+  );
+
+  assert.equal(result[0].totalStock, 0);
+  assert.equal(result[0].availableForDate, 0);
 });
 
 test('counts equipment as in use only while an approved event is in progress', () => {

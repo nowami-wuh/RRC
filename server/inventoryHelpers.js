@@ -1,4 +1,4 @@
-import { execute, query, transaction } from './db.js';
+import { execute, query, safeJson, transaction } from './db.js';
 import {
   calculateInventoryAvailability,
   formatEquipmentStockIssues,
@@ -92,10 +92,10 @@ export async function validatePackageInventory(packageName, range) {
   }
 
   const [inventoryRows, activeRequests] = await Promise.all([
-    query('SELECT item_code, name, stock FROM inventory_items'),
+    query('SELECT item_code, name, stock, notes FROM inventory_items'),
     range
       ? query(`SELECT status, event_json, equipment_json, inventory_released_at FROM requests
-        WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
+        WHERE LOWER(status) IN ('approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
       : Promise.resolve([]),
   ]);
   const availabilityRows = calculateInventoryAvailability(inventoryRows, activeRequests, range);
@@ -155,10 +155,10 @@ function inventoryLookup(itemCode) {
  */
 export async function validateEquipmentStock(equipmentItems, range, excludeRequestCode) {
   const [inventoryRows, activeRequests] = await Promise.all([
-    query('SELECT item_code, name, stock FROM inventory_items'),
+    query('SELECT item_code, name, stock, notes FROM inventory_items'),
     range
       ? query(`SELECT request_code, status, event_json, equipment_json, inventory_released_at FROM requests
-        WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
+        WHERE LOWER(status) IN ('approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
       : Promise.resolve([]),
   ]);
   const relevantRequests = excludeRequestCode
@@ -172,8 +172,8 @@ export async function validateEquipmentStock(equipmentItems, range, excludeReque
 /**
  * Decrements stock in inventory_items for each requested item (reserving inventory).
  */
-export async function reserveEquipmentStock(equipmentItems, range, excludeRequestCode = '') {
-  if (equipmentItems.length === 0) return;
+export async function reserveEquipmentStock(equipmentItems, range, excludeRequestCode = '', requestTransition = null) {
+  if (equipmentItems.length === 0 && !requestTransition) return;
 
   await transaction(async (connection) => {
     await connection.execute(
@@ -193,11 +193,11 @@ export async function reserveEquipmentStock(equipmentItems, range, excludeReques
     }
 
     const [inventoryRows] = await connection.execute(
-      'SELECT id, item_code, name, stock FROM inventory_items ORDER BY id ASC FOR UPDATE',
+      'SELECT id, item_code, name, stock, notes FROM inventory_items ORDER BY id ASC FOR UPDATE',
     );
     const [activeRequests] = await connection.execute(
       `SELECT request_code, status, event_json, equipment_json, inventory_released_at FROM requests
-       WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`,
+       WHERE LOWER(status) IN ('approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`,
     );
     const requestsForAvailability = excludeRequestCode
       ? activeRequests.filter((request) => request.request_code !== excludeRequestCode)
@@ -222,6 +222,25 @@ export async function reserveEquipmentStock(equipmentItems, range, excludeReques
         'UPDATE inventory_items SET stock = stock - ? WHERE item_code = ?',
         [quantity, itemCode],
       );
+    }
+
+    if (requestTransition) {
+      const [result] = await connection.execute(
+        `UPDATE requests
+         SET status = ?, status_updated_at = CURRENT_TIMESTAMP, event_json = ?, equipment_json = ?,
+           inventory_released_at = NULL
+         WHERE request_code = ? AND LOWER(status) = ?`,
+        [
+          requestTransition.status,
+          safeJson(requestTransition.event),
+          safeJson(requestTransition.equipment),
+          requestTransition.requestCode,
+          requestTransition.expectedStatus,
+        ],
+      );
+      if (!result.affectedRows) {
+        throw new Error('The request changed before inventory could be reserved. Refresh and try again.');
+      }
     }
   });
 }

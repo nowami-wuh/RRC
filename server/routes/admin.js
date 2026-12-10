@@ -215,7 +215,7 @@ router.delete('/requests/:requestCode', async (req, res) => {
     const request = rows[0];
     const requestStatus = String(request.status || '').toLowerCase();
     const hasReservedInventory = [
-      'pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed',
+      'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed',
     ].includes(requestStatus) && !request.inventory_released_at;
     if (hasReservedInventory) {
       await releaseEquipmentStock(parseEquipmentList(request.equipment_json));
@@ -328,12 +328,12 @@ router.patch('/requests/:requestCode', async (req, res) => {
       }
     }
 
-    const ACTIVE_STATUSES = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid'];
+    const RESERVED_STATUSES = ['approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid'];
     const oldStatus = String(currentReq.status || '').toLowerCase();
     const newStatus = requestedStatus || oldStatus;
 
-    const oldIsActive = ACTIVE_STATUSES.includes(oldStatus);
-    const newIsActive = ACTIVE_STATUSES.includes(newStatus);
+    const oldIsReserved = RESERVED_STATUSES.includes(oldStatus);
+    const newIsReserved = RESERVED_STATUSES.includes(newStatus);
 
     const oldEquipment = parseEquipmentList(currentReq.equipment_json);
     const newEquipment = equipment !== undefined ? parseEquipmentList(equipment) : oldEquipment;
@@ -350,18 +350,33 @@ router.patch('/requests/:requestCode', async (req, res) => {
       }
       : null;
 
-    if (oldIsActive && !newIsActive) {
+    if (oldIsReserved && !newIsReserved) {
       // Transitioning from active to cancelled/denied -> Release stock
       await releaseEquipmentStock(oldEquipment);
-    } else if (!oldIsActive && newIsActive) {
-      // Transitioning from cancelled/denied to active -> Validate & reserve stock
+    } else if (!oldIsReserved && newIsReserved) {
+      // Transitioning to an inventory-reserving status -> Validate & reserve stock
       try {
         await validateEquipmentStock(newEquipment, inventoryDateRange, requestCode);
       } catch (valErr) {
         return res.status(400).json({ error: valErr.message });
       }
-      await reserveEquipmentStock(newEquipment, inventoryDateRange, requestCode);
-    } else if (oldIsActive && newIsActive && equipment !== undefined) {
+      try {
+        await reserveEquipmentStock(newEquipment, inventoryDateRange, requestCode, {
+          requestCode,
+          status: newStatus,
+          expectedStatus: oldStatus,
+          event: inventoryEvent,
+          equipment: equipment !== undefined
+            ? equipment
+            : parseJson(currentReq.equipment_json, []),
+        });
+      } catch (reservationError) {
+        if (/insufficient stock|request changed/i.test(reservationError.message)) {
+          return res.status(409).json({ error: reservationError.message });
+        }
+        throw reservationError;
+      }
+    } else if (oldIsReserved && newIsReserved && equipment !== undefined) {
       // Active request with modified equipment -> Re-calculate reservation
       await releaseEquipmentStock(oldEquipment);
       try {
@@ -626,7 +641,7 @@ router.get('/inventory', async (req, res) => {
     const [rows, activeRequests] = await Promise.all([
       query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC'),
       query(`SELECT status, event_json, equipment_json FROM requests
-        WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid')`),
+        WHERE LOWER(status) IN ('approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid')`),
     ]);
     const inventoryAvailability = calculateInventoryAvailability(rows, activeRequests, null);
     const inUseCounts = getEquipmentInUseCounts(activeRequests, new Date(), rows);
@@ -749,10 +764,10 @@ router.get('/packages', async (req, res) => {
     await releaseCompletedInventoryReservations();
     const [rows, inventoryRows] = await Promise.all([
       query('SELECT * FROM packages ORDER BY id ASC'),
-      query('SELECT item_code, name, stock FROM inventory_items'),
+      query('SELECT item_code, name, stock, notes FROM inventory_items'),
     ]);
     const activeRequests = await query(`SELECT status, event_json, equipment_json, inventory_released_at FROM requests
-      WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`);
+      WHERE LOWER(status) IN ('approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`);
     const availabilityRows = calculateInventoryAvailability(inventoryRows, activeRequests, null);
     const packages = rows.map((row) => ({
       id: row.id,

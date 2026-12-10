@@ -8,7 +8,6 @@ import {
   releaseCompletedInventoryReservations,
   validateEquipmentStock,
   validatePackageInventory,
-  reserveEquipmentStock,
   releaseEquipmentStock,
 } from '../inventoryHelpers.js';
 import {
@@ -141,7 +140,7 @@ router.get('/inventory', async (req, res) => {
       query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC'),
       range
         ? query(`SELECT request_code, customer_public_id, status, event_json, equipment_json, inventory_released_at FROM requests
-          WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
+          WHERE LOWER(status) IN ('approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
         : Promise.resolve([]),
     ]);
     const requestsForAvailability = excludedRequestCode
@@ -287,79 +286,68 @@ router.patch('/:requestCode', async (req, res) => {
       await validatePackageInventory(String(event.packageSuggestion).trim(), range);
     }
 
-    const oldEquipment = parseEquipmentList(current.equipment_json);
-    await releaseEquipmentStock(oldEquipment);
-    let newEquipmentReserved = false;
-    try {
-      await validateEquipmentStock(equipment, range, requestCode);
-      await reserveEquipmentStock(equipment, range, requestCode);
-      newEquipmentReserved = true;
-      const updateRequestRow = async (connection) => {
-        const [result] = await connection.execute(
-          `UPDATE requests
-           SET event_json = ?, equipment_json = ?, additional_notes = ?
-           WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'`,
-          [
-            safeJson(event),
-            safeJson(payload.equipment === undefined ? current.equipment_json : payload.equipment),
-            payload.additional === undefined ? current.additional_notes : payload.additional,
-            requestCode,
-            req.user.id,
-          ],
+    await validateEquipmentStock(equipment, range, requestCode);
+    const updateRequestRow = async (connection) => {
+      const [result] = await connection.execute(
+        `UPDATE requests
+         SET event_json = ?, equipment_json = ?, additional_notes = ?
+         WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'`,
+        [
+          safeJson(event),
+          safeJson(payload.equipment === undefined ? current.equipment_json : payload.equipment),
+          payload.additional === undefined ? current.additional_notes : payload.additional,
+          requestCode,
+          req.user.id,
+        ],
+      );
+      if (!result.affectedRows) {
+        const [stillPending] = await connection.execute(
+          `SELECT request_code FROM requests
+           WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'
+           LIMIT 1`,
+          [requestCode, req.user.id],
         );
-        if (!result.affectedRows) {
-          const [stillPending] = await connection.execute(
-            `SELECT request_code FROM requests
-             WHERE request_code = ? AND customer_public_id = ? AND LOWER(status) = 'pending'
-             LIMIT 1`,
-            [requestCode, req.user.id],
-          );
-          if (!stillPending.length) {
-            throw new Error('The request changed while it was being edited. Refresh and try again.');
-          }
+        if (!stillPending.length) {
+          throw new Error('The request changed while it was being edited. Refresh and try again.');
         }
-      };
-
-      if (requestType === 'book') {
-        const capacityError = await transaction(async (connection) => {
-          const [capacityRows] = await connection.execute(
-            'SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 FOR UPDATE',
-          );
-          const dailyLimit = Number(capacityRows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT;
-          const [activeBookings] = await connection.execute(
-            `SELECT request_code, type, status, event_json FROM requests
-             WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
-            ACTIVE_BOOKING_STATUSES,
-          );
-          const bookingCounts = getBookingCounts(
-            activeBookings.filter((booking) => booking.request_code !== requestCode),
-          );
-          const fullDate = getBookingDates(event)
-            .find((date) => (bookingCounts[date] || 0) >= dailyLimit);
-          if (fullDate) {
-            return {
-              date: fullDate,
-              bookingCount: bookingCounts[fullDate] || 0,
-              dailyBookingLimit: dailyLimit,
-            };
-          }
-          await updateRequestRow(connection);
-          return null;
-        });
-        if (capacityError) {
-          const capacityFailure = new Error(
-            `The event date ${formatRequestDate(capacityError.date)} is fully booked. Please choose another date.`,
-          );
-          capacityFailure.status = 409;
-          throw capacityFailure;
-        }
-      } else {
-        await transaction(updateRequestRow);
       }
-    } catch (error) {
-      if (newEquipmentReserved) await releaseEquipmentStock(equipment);
-      await reserveEquipmentStock(oldEquipment, range, requestCode);
-      throw error;
+    };
+
+    if (requestType === 'book') {
+      const capacityError = await transaction(async (connection) => {
+        const [capacityRows] = await connection.execute(
+          'SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 FOR UPDATE',
+        );
+        const dailyLimit = Number(capacityRows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT;
+        const [activeBookings] = await connection.execute(
+          `SELECT request_code, type, status, event_json FROM requests
+           WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
+          ACTIVE_BOOKING_STATUSES,
+        );
+        const bookingCounts = getBookingCounts(
+          activeBookings.filter((booking) => booking.request_code !== requestCode),
+        );
+        const fullDate = getBookingDates(event)
+          .find((date) => (bookingCounts[date] || 0) >= dailyLimit);
+        if (fullDate) {
+          return {
+            date: fullDate,
+            bookingCount: bookingCounts[fullDate] || 0,
+            dailyBookingLimit: dailyLimit,
+          };
+        }
+        await updateRequestRow(connection);
+        return null;
+      });
+      if (capacityError) {
+        const capacityFailure = new Error(
+          `The event date ${formatRequestDate(capacityError.date)} is fully booked. Please choose another date.`,
+        );
+        capacityFailure.status = 409;
+        throw capacityFailure;
+      }
+    } else {
+      await transaction(updateRequestRow);
     }
 
     const updatedRows = await query(
@@ -480,8 +468,8 @@ router.patch('/:requestCode/cancel', async (req, res) => {
     await execute('UPDATE requests SET status = ? WHERE request_code = ?', ['cancelled', requestCode]);
 
     // Release reserved equipment stock if request was active
-    const ACTIVE_STATUSES = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid'];
-    if (ACTIVE_STATUSES.includes(String(current.status).toLowerCase()) && !current.inventory_released_at) {
+    const RESERVED_STATUSES = ['approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid'];
+    if (RESERVED_STATUSES.includes(String(current.status).toLowerCase()) && !current.inventory_released_at) {
       const equipmentItems = parseEquipmentList(current.equipment_json);
       await releaseEquipmentStock(equipmentItems);
     }
@@ -594,16 +582,6 @@ router.post('/', async (req, res) => {
         .json({ error: valErr.message });
     }
 
-    // 2. Reserve inventory when request is submitted
-    try {
-      await reserveEquipmentStock(equipmentItems, inventoryDateRange);
-    } catch (reservationError) {
-      if (/insufficient stock/i.test(reservationError.message)) {
-        return res.status(409).json({ error: reservationError.message });
-      }
-      throw reservationError;
-    }
-
     const insertRequest = async (connection = null) => {
       const sql = 'INSERT INTO requests (request_code, customer_public_id, type, status, event_json, package_json, equipment_json, additional_notes, service_agreement_accepted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
       const params = [
@@ -621,44 +599,37 @@ router.post('/', async (req, res) => {
     };
 
     let capacityError = null;
-    try {
-      if (requestType === 'book') {
-        capacityError = await transaction(async (connection) => {
-          const [capacityRows] = await connection.execute(
-            'SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 FOR UPDATE',
-          );
-          const dailyLimit = Number(capacityRows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT;
-          const [activeBookings] = await connection.execute(
-            `SELECT type, status, event_json FROM requests
-             WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
-            ACTIVE_BOOKING_STATUSES,
-          );
-          const bookingCounts = getBookingCounts(activeBookings);
-          const fullDate = getBookingDates(event)
-            .find((date) => (bookingCounts[date] || 0) >= dailyLimit);
+    if (requestType === 'book') {
+      capacityError = await transaction(async (connection) => {
+        const [capacityRows] = await connection.execute(
+          'SELECT max_bookings_per_day FROM booking_capacity WHERE id = 1 FOR UPDATE',
+        );
+        const dailyLimit = Number(capacityRows[0]?.max_bookings_per_day) || DEFAULT_DAILY_BOOKING_LIMIT;
+        const [activeBookings] = await connection.execute(
+          `SELECT type, status, event_json FROM requests
+           WHERE type = 'book' AND LOWER(status) IN (${ACTIVE_BOOKING_STATUSES.map(() => '?').join(', ')})`,
+          ACTIVE_BOOKING_STATUSES,
+        );
+        const bookingCounts = getBookingCounts(activeBookings);
+        const fullDate = getBookingDates(event)
+          .find((date) => (bookingCounts[date] || 0) >= dailyLimit);
 
-          if (fullDate) {
-            return {
-              date: fullDate,
-              bookingCount: bookingCounts[fullDate] || 0,
-              dailyBookingLimit: dailyLimit,
-            };
-          }
+        if (fullDate) {
+          return {
+            date: fullDate,
+            bookingCount: bookingCounts[fullDate] || 0,
+            dailyBookingLimit: dailyLimit,
+          };
+        }
 
-          await insertRequest(connection);
-          return null;
-        });
-      } else {
-        await insertRequest();
-      }
-    } catch (dbErr) {
-      // Rollback stock reservation if DB insert fails
-      await releaseEquipmentStock(equipmentItems).catch(() => {});
-      throw dbErr;
+        await insertRequest(connection);
+        return null;
+      });
+    } else {
+      await insertRequest();
     }
 
     if (capacityError) {
-      await releaseEquipmentStock(equipmentItems);
       return res.status(409).json({
         error: `This date is fully booked (${capacityError.bookingCount}/${capacityError.dailyBookingLimit}). Please choose another date.`,
         ...capacityError,

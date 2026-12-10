@@ -3,6 +3,14 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { deleteAdminRequest, fetchAdminInventory, fetchAdminPackages, fetchAdminRequests, updateAdminRequest } from '../../api/api';
 import { formatDisplayDate, formatTime12Hour, timeToMinutes } from '../../utils/dateTime';
 
+const EQUIPMENT_RESERVATION_STATUSES = new Set([
+  'approved',
+  'awaitingpayment',
+  'upcoming',
+  'confirmed',
+  'paid',
+]);
+
 const initialBookings = {
   pending: [
     {
@@ -1293,7 +1301,7 @@ export default function AdminRequests() {
   ), 0);
 
   const getReservedEquipmentQty = (name, itemCode) => Object.entries(bookings).reduce((total, [status, statusBookings]) => {
-    if (['denied', 'cancelled', 'completed'].includes(String(status).toLowerCase())) return total;
+    if (!EQUIPMENT_RESERVATION_STATUSES.has(String(status).toLowerCase())) return total;
 
     return total + statusBookings.reduce((statusTotal, booking) => statusTotal + Object.values(booking.equipment || {}).flat().reduce((bookingTotal, item) => (
       equipmentMatches(item, name, itemCode)
@@ -1303,7 +1311,7 @@ export default function AdminRequests() {
   }, 0);
 
   const getReservedEquipmentQtyForEvent = (name, itemCode) => Object.entries(bookings).reduce((total, [status, statusBookings]) => {
-    if (['denied', 'cancelled', 'completed'].includes(String(status).toLowerCase())) return total;
+    if (!EQUIPMENT_RESERVATION_STATUSES.has(String(status).toLowerCase())) return total;
 
     return total + statusBookings.reduce((statusTotal, booking) => {
       if (booking.id === selectedBooking?.booking.id || !bookingTimesOverlap(booking, selectedBooking?.booking)) {
