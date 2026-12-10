@@ -45,7 +45,13 @@ function formatDisplayDate(date) {
 
 function isVisibleCalendarRequest(status) {
   const s = String(status || '').toLowerCase();
-  return ['upcoming', 'completed', 'paid', 'confirmed'].includes(s);
+  return ['pending', 'approved', 'awaitingpayment', 'upcoming', 'completed', 'paid', 'confirmed'].includes(s);
+}
+
+function getCalendarStatusLabel(status) {
+  const normalizedStatus = String(status || '').toLowerCase();
+  if (normalizedStatus === 'approved' || normalizedStatus === 'awaitingpayment') return 'Awaiting payment';
+  return normalizedStatus ? `${normalizedStatus[0].toUpperCase()}${normalizedStatus.slice(1)}` : '';
 }
 
 export default function AdminDashboard() {
@@ -92,7 +98,9 @@ export default function AdminDashboard() {
           const list = rawEventsByDate[dateKey] || [];
           const validList = list.filter((e) => {
             if (e.bookingId && requestMap[e.bookingId]) {
-              return isVisibleCalendarRequest(requestMap[e.bookingId].status);
+              const request = requestMap[e.bookingId];
+              return String(request.type || '').toLowerCase() === 'book'
+                && isVisibleCalendarRequest(request.status);
             }
             return true;
           });
@@ -105,6 +113,7 @@ export default function AdminDashboard() {
                   ...e,
                   title: e.title || req.event?.title || 'Event',
                   location: e.location || req.event?.venue || '',
+                  status: req.status,
                   time: e.time ? formatTimeRange(e.time) : (req.event?.timeStart && req.event?.timeEnd ? `${formatTime12Hour(req.event.timeStart)} - ${formatTime12Hour(req.event.timeEnd)}` : formatTime12Hour(req.event?.timeStart) || 'All Day'),
                 };
               }
@@ -113,9 +122,14 @@ export default function AdminDashboard() {
           }
         });
 
-        // 2. Merge in all upcoming/completed/paid requests from requests data
+        // 2. Merge active and completed booking requests from requests data
         requests.forEach((req) => {
-          if (req.event && req.event.date && isVisibleCalendarRequest(req.status)) {
+          if (
+            String(req.type || '').toLowerCase() === 'book'
+            && req.event
+            && req.event.date
+            && isVisibleCalendarRequest(req.status)
+          ) {
             const startDate = normalizeDate(req.event.date);
             const endDate = normalizeDate(req.event.endDate) || startDate;
             getDateRange(startDate, endDate).forEach((dateKey) => {
@@ -410,6 +424,9 @@ export default function AdminDashboard() {
                 >
                   {event.time && <div className="event-time">{event.time}</div>}
                   <div className="event-title">{event.title}</div>
+                  {event.status && (
+                    <div className="calendar-event-status">{getCalendarStatusLabel(event.status)}</div>
+                  )}
                   {event.location && (
                     <div className="event-location">
                       <svg viewBox="0 0 24 24" width="13" height="13" style={{ marginRight: 4, verticalAlign: 'middle', fill: 'var(--text-gray)' }}>

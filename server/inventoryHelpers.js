@@ -60,7 +60,7 @@ export function attachInventoryAvailability(packages, inventoryRows) {
           ? {
             ...item,
             inventoryId: inventory.item_code,
-            available: Number(inventory.availableForDate ?? inventory.stock) || 0,
+            available: Number(inventory.availableForDate ?? inventory.totalStock ?? inventory.stock) || 0,
             totalStock: Number(inventory.totalStock ?? inventory.stock) || 0,
           }
           : { ...item, available: null };

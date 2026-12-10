@@ -746,10 +746,14 @@ router.delete('/inventory/:itemCode', async (req, res) => {
 
 router.get('/packages', async (req, res) => {
   try {
+    await releaseCompletedInventoryReservations();
     const [rows, inventoryRows] = await Promise.all([
       query('SELECT * FROM packages ORDER BY id ASC'),
       query('SELECT item_code, name, stock FROM inventory_items'),
     ]);
+    const activeRequests = await query(`SELECT status, event_json, equipment_json, inventory_released_at FROM requests
+      WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`);
+    const availabilityRows = calculateInventoryAvailability(inventoryRows, activeRequests, null);
     const packages = rows.map((row) => ({
       id: row.id,
       section: row.section,
@@ -764,7 +768,7 @@ router.get('/packages', async (req, res) => {
       groups: parseJson(row.groups_json, []),
     }));
     res.json({
-      packages: attachInventoryAvailability(packages, inventoryRows),
+      packages: attachInventoryAvailability(packages, availabilityRows),
     });
   } catch (error) {
     res.status(500).json({ error: error.message || 'Unable to load packages' });
