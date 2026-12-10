@@ -387,6 +387,20 @@ export function updateAdminBookingLimit(maxBookingsPerDay) {
   }, ['events', 'adminSummary']);
 }
 
+export function fetchAdminSettings() {
+  return request('/admin/settings', {
+    cacheTtlMs: 30000,
+    cacheTags: ['adminSettings'],
+  });
+}
+
+export function updateAdminSettings(settings) {
+  return mutate('/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(settings),
+  }, ['adminSettings']);
+}
+
 export function fetchAdminRequests() {
   return request('/admin/requests', {
     cacheTtlMs: 15000,

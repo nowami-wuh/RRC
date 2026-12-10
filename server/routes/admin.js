@@ -1,6 +1,6 @@
 import express from 'express';
 import { execute, parseJson, query, safeJson } from '../db.js';
-import { hasEventEnded } from '../eventStatus.js';
+import { canApproveSameDayEvent, hasEventEnded, isSameDayEvent } from '../eventStatus.js';
 import { sendRequestStatusEmail, sendChatReplyEmail } from '../mailer.js';
 import {
   attachInventoryAvailability,
@@ -30,6 +30,41 @@ router.patch('/booking-capacity', async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ error: error.message || 'Unable to update daily booking limit.' });
+  }
+});
+
+router.get('/settings', async (req, res) => {
+  try {
+    const rows = await query(
+      "SELECT setting_value FROM admin_settings WHERE setting_key = 'allow_same_day_approval' LIMIT 1",
+    );
+    res.json({
+      settings: {
+        allowSameDayApproval: String(rows[0]?.setting_value || 'false').toLowerCase() === 'true',
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Unable to load admin settings.' });
+  }
+});
+
+router.patch('/settings', async (req, res) => {
+  const { allowSameDayApproval } = req.body || {};
+  if (typeof allowSameDayApproval !== 'boolean') {
+    return res.status(400).json({ error: 'allowSameDayApproval must be a boolean.' });
+  }
+
+  try {
+    const value = String(allowSameDayApproval);
+    await execute(
+      `INSERT INTO admin_settings (setting_key, setting_value)
+       VALUES ('allow_same_day_approval', ?)
+       ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+      [value],
+    );
+    res.json({ settings: { allowSameDayApproval } });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Unable to update admin settings.' });
   }
 });
 
@@ -226,6 +261,23 @@ router.patch('/requests/:requestCode', async (req, res) => {
     const allowedStatuses = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed', 'denied', 'cancelled'];
     if (requestedStatus && !allowedStatuses.includes(requestedStatus)) {
       return res.status(400).json({ error: `Invalid request status: ${requestedStatus}.` });
+    }
+
+    if (
+      requestedStatus === 'approved'
+      && String(currentReq.status || '').toLowerCase() === 'pending'
+      && String(currentReq.type || '').toLowerCase() === 'book'
+      && isSameDayEvent(parseJson(currentReq.event_json, {}))
+    ) {
+      const settingRows = await query(
+        "SELECT setting_value FROM admin_settings WHERE setting_key = 'allow_same_day_approval' LIMIT 1",
+      );
+      const allowSameDayApproval = String(settingRows[0]?.setting_value || 'false').toLowerCase() === 'true';
+      if (!canApproveSameDayEvent(parseJson(currentReq.event_json, {}), allowSameDayApproval)) {
+        return res.status(400).json({
+          error: "Same-day event approvals are disabled. Enable 'Allow same-day event approvals' in the admin dashboard settings to approve this request.",
+        });
+      }
     }
 
     const currentBilling = parseJson(currentReq.billing_json, null);

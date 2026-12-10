@@ -103,6 +103,16 @@ export async function ensureDatabaseSchema() {
   );
 
   await execute(`
+    CREATE TABLE IF NOT EXISTS admin_settings (
+      setting_key VARCHAR(100) PRIMARY KEY,
+      setting_value VARCHAR(255) NOT NULL
+    )
+  `);
+  await execute(
+    "INSERT IGNORE INTO admin_settings (setting_key, setting_value) VALUES ('allow_same_day_approval', 'false')",
+  );
+
+  await execute(`
     CREATE TABLE IF NOT EXISTS packages (
       id INT AUTO_INCREMENT PRIMARY KEY,
       section VARCHAR(50) NOT NULL,

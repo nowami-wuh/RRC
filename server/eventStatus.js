@@ -4,7 +4,7 @@ const MONTHS = [
   'july', 'august', 'september', 'october', 'november', 'december',
 ];
 
-function parseEventDateParts(value) {
+function parseEventDateParts(value, rangeEndpoint = 'end') {
   const text = String(value || '').trim();
   const isoMatch = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (isoMatch) {
@@ -22,7 +22,7 @@ function parseEventDateParts(value) {
   return {
     year: Number(dateMatch[4]),
     month,
-    day: Number(dateMatch[3] || dateMatch[2]),
+    day: Number(rangeEndpoint === 'start' ? dateMatch[2] : dateMatch[3] || dateMatch[2]),
   };
 }
 
@@ -63,4 +63,18 @@ export function hasEventEnded(event, now = new Date()) {
   ) - MANILA_OFFSET_MS;
 
   return eventEndUtc <= now.getTime();
+}
+
+export function isSameDayEvent(event, now = new Date()) {
+  const date = parseEventDateParts(event?.startDate || event?.date, 'start');
+  if (!date || !isValidDate(date)) return false;
+
+  const manilaNow = new Date(now.getTime() + MANILA_OFFSET_MS);
+  return date.year === manilaNow.getUTCFullYear()
+    && date.month === manilaNow.getUTCMonth() + 1
+    && date.day === manilaNow.getUTCDate();
+}
+
+export function canApproveSameDayEvent(event, allowSameDayApproval, now = new Date()) {
+  return allowSameDayApproval || !isSameDayEvent(event, now);
 }

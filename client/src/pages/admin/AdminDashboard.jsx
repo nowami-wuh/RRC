@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchEvents, fetchAdminRequests, updateAdminBookingLimit } from '../../api/api';
+import {
+  fetchEvents,
+  fetchAdminRequests,
+  fetchAdminSettings,
+  updateAdminBookingLimit,
+  updateAdminSettings,
+} from '../../api/api';
 import '../../styles/admin.css';
 import { formatTime12Hour, formatTimeRange, getDateRange } from '../../utils/dateTime';
 
@@ -53,6 +59,11 @@ export default function AdminDashboard() {
   const [bookingLimitMessage, setBookingLimitMessage] = useState('');
   const [bookingLimitError, setBookingLimitError] = useState('');
   const [savingBookingLimit, setSavingBookingLimit] = useState(false);
+  const [allowSameDayApproval, setAllowSameDayApproval] = useState(false);
+  const [loadingSameDayApproval, setLoadingSameDayApproval] = useState(true);
+  const [savingSameDayApproval, setSavingSameDayApproval] = useState(false);
+  const [sameDayApprovalMessage, setSameDayApprovalMessage] = useState('');
+  const [sameDayApprovalError, setSameDayApprovalError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -143,6 +154,24 @@ export default function AdminDashboard() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    fetchAdminSettings()
+      .then(({ settings }) => {
+        if (active) setAllowSameDayApproval(Boolean(settings?.allowSameDayApproval));
+      })
+      .catch((error) => {
+        if (active) setSameDayApprovalError(error.message || 'Unable to load same-day approval setting.');
+      })
+      .finally(() => {
+        if (active) setLoadingSameDayApproval(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleSaveBookingLimit = async (event) => {
     event.preventDefault();
     const limit = Number(bookingLimitDraft);
@@ -165,6 +194,22 @@ export default function AdminDashboard() {
       setBookingLimitError(error.message || 'Unable to save daily booking limit.');
     } finally {
       setSavingBookingLimit(false);
+    }
+  };
+
+  const handleSameDayApprovalChange = async (event) => {
+    const enabled = event.target.checked;
+    setSavingSameDayApproval(true);
+    setSameDayApprovalError('');
+    setSameDayApprovalMessage('');
+    try {
+      const result = await updateAdminSettings({ allowSameDayApproval: enabled });
+      setAllowSameDayApproval(Boolean(result.settings?.allowSameDayApproval));
+      setSameDayApprovalMessage('Same-day approval setting saved.');
+    } catch (error) {
+      setSameDayApprovalError(error.message || 'Unable to save same-day approval setting.');
+    } finally {
+      setSavingSameDayApproval(false);
     }
   };
 
@@ -303,6 +348,22 @@ export default function AdminDashboard() {
             {bookingLimitError && <p className="booking-capacity-error" role="alert">{bookingLimitError}</p>}
             {bookingLimitMessage && <p className="booking-capacity-success" role="status">{bookingLimitMessage}</p>}
           </form>
+          <div className="booking-capacity-settings same-day-approval-settings">
+            <label className="same-day-approval-toggle" htmlFor="allow-same-day-approval">
+              <span>Allow same-day event approvals</span>
+              <input
+                id="allow-same-day-approval"
+                type="checkbox"
+                checked={allowSameDayApproval}
+                onChange={handleSameDayApprovalChange}
+                disabled={loadingSameDayApproval || savingSameDayApproval}
+              />
+              <span className="same-day-approval-switch" aria-hidden="true" />
+            </label>
+            <p>When enabled, admins can approve bookings scheduled for today. Inventory availability is still checked and reserved.</p>
+            {sameDayApprovalError && <p className="booking-capacity-error" role="alert">{sameDayApprovalError}</p>}
+            {sameDayApprovalMessage && <p className="booking-capacity-success" role="status">{sameDayApprovalMessage}</p>}
+          </div>
         </section>
 
         <section className="events-section">
