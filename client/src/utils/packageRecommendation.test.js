@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getPackagesForGuestCount, recommendPackage } from './packageRecommendation.js';
+import { getPackagePaxLabel, getPackagesForGuestCount, recommendPackage } from './packageRecommendation.js';
 
 const packages = [
   { name: 'Package C', note: 'for indoor/outdoor with up to 500 pax' },
@@ -23,6 +23,14 @@ test('marks guest counts above the largest listed package capacity', () => {
 test('does not recommend a package before a valid guest count is entered', () => {
   assert.equal(recommendPackage(packages, ''), null);
   assert.equal(recommendPackage(packages, '100.5'), null);
+});
+
+test('formats package pax limits from each supported note format', () => {
+  assert.equal(getPackagePaxLabel('less than 100 pax at the venue'), 'Under 100 guests');
+  assert.equal(getPackagePaxLabel('for indoor/outdoor with 100-250 pax'), '100–250 guests');
+  assert.equal(getPackagePaxLabel('with 250 above pax at uniform venue'), '250+ guests');
+  assert.equal(getPackagePaxLabel('for events up to 500 pax'), 'Up to 500 guests');
+  assert.equal(getPackagePaxLabel('staff and driver included'), '');
 });
 
 test('limits package choices to capacities that fit the entered guest count', () => {

@@ -7,6 +7,21 @@ export function getPackageCapacity(pkg) {
   return upToMatch ? Number(upToMatch[1]) : null;
 }
 
+export function getPackagePaxLabel(note) {
+  const text = String(note || '');
+  const rangeMatch = text.match(/(\d+)\s*[-–]\s*(\d+)\s+pax/i);
+  if (rangeMatch) return `${rangeMatch[1]}–${rangeMatch[2]} guests`;
+
+  const lessThanMatch = text.match(/less than\s+(\d+)\s+pax/i);
+  if (lessThanMatch) return `Under ${lessThanMatch[1]} guests`;
+
+  const upToMatch = text.match(/up to\s+(\d+)\s+pax/i);
+  if (upToMatch) return `Up to ${upToMatch[1]} guests`;
+
+  const aboveMatch = text.match(/(\d+)\s+above\s+pax/i);
+  return aboveMatch ? `${aboveMatch[1]}+ guests` : '';
+}
+
 export function getPackagesForGuestCount(packages, guestCount) {
   const value = String(guestCount ?? '');
   if (!/^\d+$/.test(value)) return packages;

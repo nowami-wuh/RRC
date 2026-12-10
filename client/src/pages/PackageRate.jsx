@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchPackages } from '../api/api';
+import { getPackagePaxLabel } from '../utils/packageRecommendation';
 import '../styles/package-rate.css';
 
 function getLocalDateString() {
@@ -126,6 +127,7 @@ export default function PackageRate() {
             <div className="package-list">
               {mainPackages.map((pkg) => {
                 const isCollapsed = collapsed.has(pkg.id);
+                const paxLabel = getPackagePaxLabel(pkg.note);
                 return (
                   <div
                     key={pkg.id || pkg.name}
@@ -166,6 +168,11 @@ export default function PackageRate() {
                       </div>
 
                       <div className="package-content">
+                        {paxLabel && (
+                          <div className="package-pax-highlight">
+                            Caters for {paxLabel}
+                          </div>
+                        )}
                         {(pkg.groups || []).map((group, gIdx) => (
                           <div key={gIdx} className="equip-section">
                             <div className="equip-category-sidebar">{group.category}</div>

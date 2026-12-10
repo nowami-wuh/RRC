@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { createRequest, fetchAboutInfo, fetchEvents, fetchInventory, fetchPackages, updateRequest } from '../api/api';
 import { formatDisplayDate, timeToMinutes } from '../utils/dateTime';
-import { getPackagesForGuestCount, recommendPackage } from '../utils/packageRecommendation';
+import { getPackagePaxLabel, getPackagesForGuestCount, recommendPackage } from '../utils/packageRecommendation';
 import { getPackageAvailability } from '../utils/packageAvailability';
 import '../styles/make-request.css';
 
@@ -914,6 +914,7 @@ export default function MakeRequest() {
             }
 
             const isRecommended = packageToShow.id === packageRecommendation?.pkg.id;
+            const paxLabel = getPackagePaxLabel(packageToShow.note);
             return (
               <section className={`package-suggestion-card${isRecommended ? ' recommended' : ''}`}>
                 <div className="package-suggestion-heading">
@@ -927,6 +928,9 @@ export default function MakeRequest() {
                     </span>
                     <h3>{packageToShow.name} - {packageToShow.subtitle}</h3>
                     {packageToShow.occasion && <p>{packageToShow.occasion}</p>}
+                    {paxLabel && (
+                      <p className="package-suggestion-capacity">Caters for {paxLabel}</p>
+                    )}
                     {isRecommended && formValues.packageSuggestion !== packageToShow.name && (
                       <button
                         type="button"

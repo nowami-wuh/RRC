@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchPackages } from '../api/api';
+import { getPackagePaxLabel } from '../utils/packageRecommendation';
 import '../styles/landing.css';
 
 function formatPrice(value) {
@@ -93,6 +94,7 @@ export default function LandingPage() {
               {packages.map((pkg) => {
                 const hasPromo = Number(pkg.promo) > 0;
                 const price = hasPromo ? pkg.promo : pkg.price;
+                const paxLabel = getPackagePaxLabel(pkg.note);
                 return (
                   <article className="landing-package-card" key={pkg.id || pkg.name}>
                     {(pkg.imageUrl || pkg.photo) && (
@@ -106,6 +108,9 @@ export default function LandingPage() {
                       <p className="landing-package-occasion">{pkg.occasion || 'Event package'}</p>
                       <h3>{pkg.name}</h3>
                       {pkg.subtitle && <p className="landing-package-subtitle">{pkg.subtitle}</p>}
+                      {paxLabel && (
+                        <p className="landing-package-capacity">{paxLabel}</p>
+                      )}
                       <div className="landing-package-price">
                         <strong>₱{formatPrice(price)}</strong>
                         {hasPromo && <span>Regular price ₱{formatPrice(pkg.price)}</span>}
