@@ -182,8 +182,18 @@ export default function PackageRate() {
                                 return (
                                   <div key={iIdx} className="equip-row">
                                     <span className="equip-name">{item.name}</span>
-                                    <span className="qty-val" title={`Requires ${qNum}; ${item.totalStock ?? '—'} total in stock`}>
-                                      {qNum} required · {item.available == null ? '—' : item.available} available
+                                    <span
+                                      className="qty-val"
+                                      aria-label={`${qNum} required; ${item.available == null ? '—' : item.available} available`}
+                                      title={`Requires ${qNum}; ${item.totalStock ?? '—'} total in stock`}
+                                    >
+                                      <span className="qty-required">
+                                        {qNum} <span className="qty-label-full">required</span><span className="qty-label-short">req.</span>
+                                      </span>
+                                      <span className="qty-separator"> · </span>
+                                      <span className="qty-available">
+                                        {item.available == null ? '—' : item.available} <span className="qty-label-full">available</span><span className="qty-label-short">avail.</span>
+                                      </span>
                                     </span>
                                     <span className="equip-unit">{qUnit}</span>
                                   </div>
