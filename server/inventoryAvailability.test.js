@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   calculateInventoryAvailability,
   formatEquipmentStockIssues,
+  getEquipmentInUseCounts,
   getEquipmentStockIssues,
   normalizeAvailabilityRange,
 } from './inventoryAvailability.js';
@@ -39,12 +40,19 @@ test('calculates remaining inventory for an overlapping date range', () => {
   assert.equal(laterDate[0].availableForDate, 6);
 });
 
-test('accounts for package equipment grouped by category and ignores inactive requests', () => {
+test('accounts for unreleased completed reservations and ignores released or inactive requests', () => {
   const requests = [
     {
       status: 'completed',
+      inventory_released_at: null,
       event_json: JSON.stringify({ date: '2026-07-10' }),
       equipment_json: JSON.stringify({ SOUNDS: [{ id: 'INV-1', qty: 3 }] }),
+    },
+    {
+      status: 'completed',
+      inventory_released_at: '2026-07-11 00:00:00',
+      event_json: JSON.stringify({ date: '2026-07-10' }),
+      equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
     },
     {
       status: 'cancelled',
@@ -64,6 +72,103 @@ test('accounts for package equipment grouped by category and ignores inactive re
 test('rejects invalid date ranges', () => {
   assert.equal(normalizeAvailabilityRange('2026-07-15', '2026-07-10'), undefined);
   assert.equal(normalizeAvailabilityRange('not-a-date'), undefined);
+  assert.equal(normalizeAvailabilityRange('2026-07-10', '2026-07-10', '10:00', 'invalid'), undefined);
+});
+
+test('availability only subtracts reservations that overlap the requested event time', () => {
+  const requests = [
+    {
+      status: 'approved',
+      event_json: JSON.stringify({
+        date: '2026-07-10',
+        timeStart: '12:00',
+        timeEnd: '14:00',
+      }),
+      equipment_json: JSON.stringify([{ id: 'INV-1', qty: 3 }]),
+    },
+  ];
+  const beforeReservation = calculateInventoryAvailability(
+    inventory,
+    requests,
+    normalizeAvailabilityRange('2026-07-10', '2026-07-10', '10:00', '12:00'),
+  );
+  const overlapping = calculateInventoryAvailability(
+    inventory,
+    requests,
+    normalizeAvailabilityRange('2026-07-10', '2026-07-10', '13:00', '15:00'),
+  );
+
+  assert.equal(beforeReservation[0].availableForDate, 7);
+  assert.equal(overlapping[0].availableForDate, 4);
+});
+
+test('resolves legacy numeric inventory IDs when calculating availability', () => {
+  const result = calculateInventoryAvailability(
+    [{ id: 1, item_code: 'INV-1', stock: 4, name: 'Speaker' }],
+    [{
+      status: 'approved',
+      event_json: JSON.stringify({ date: '2026-07-10' }),
+      equipment_json: JSON.stringify([{ id: 1, qty: 2 }]),
+    }],
+    normalizeAvailabilityRange('2026-07-10'),
+  );
+
+  assert.equal(result[0].totalStock, 6);
+  assert.equal(result[0].availableForDate, 4);
+});
+
+test('preserves physical stock when non-overlapping reservations drive the stock ledger below zero', () => {
+  const result = calculateInventoryAvailability(
+    [{ item_code: 'INV-1', stock: -4, name: 'Speaker' }],
+    [
+      {
+        status: 'approved',
+        event_json: JSON.stringify({ date: '2026-07-10', timeStart: '12:00', timeEnd: '14:00' }),
+        equipment_json: JSON.stringify([{ id: 'INV-1', qty: 8 }]),
+      },
+      {
+        status: 'approved',
+        event_json: JSON.stringify({ date: '2026-07-10', timeStart: '15:00', timeEnd: '17:00' }),
+        equipment_json: JSON.stringify([{ id: 'INV-1', qty: 6 }]),
+      },
+    ],
+    normalizeAvailabilityRange('2026-07-10', '2026-07-10', '13:00', '14:00'),
+  );
+
+  assert.equal(result[0].totalStock, 10);
+  assert.equal(result[0].availableForDate, 2);
+});
+
+test('counts equipment as in use only while an approved event is in progress', () => {
+  const requests = [
+    {
+      status: 'approved',
+      event_json: JSON.stringify({ date: '2026-07-10', timeStart: '12:00', timeEnd: '14:00' }),
+      equipment_json: JSON.stringify([{ id: 'INV-1', qty: 2 }]),
+    },
+    {
+      status: 'pending',
+      event_json: JSON.stringify({ date: '2026-07-10', timeStart: '12:00', timeEnd: '14:00' }),
+      equipment_json: JSON.stringify([{ id: 'INV-1', qty: 1 }]),
+    },
+  ];
+
+  assert.equal(getEquipmentInUseCounts(requests, new Date('2026-07-10T04:30:00Z')).get('INV-1'), 2);
+  assert.equal(getEquipmentInUseCounts(requests, new Date('2026-07-10T06:00:00Z')).get('INV-1'), undefined);
+});
+
+test('maps legacy numeric equipment IDs to inventory codes in in-use counts', () => {
+  const counts = getEquipmentInUseCounts(
+    [{
+      status: 'approved',
+      event_json: JSON.stringify({ date: '2026-07-10', timeStart: '12:00', timeEnd: '14:00' }),
+      equipment_json: JSON.stringify([{ id: 1, name: 'Speaker', qty: 2 }]),
+    }],
+    new Date('2026-07-10T04:30:00Z'),
+    [{ id: 1, item_code: 'INV-1', name: 'Speaker', stock: 4 }],
+  );
+
+  assert.equal(counts.get('INV-1'), 2);
 });
 
 test('reports every insufficient equipment item together and aggregates duplicate requirements', () => {
@@ -96,4 +201,18 @@ test('includes missing inventory mappings when reporting equipment issues', () =
   assert.equal(issues.length, 1);
   assert.equal(issues[0].notFound, true);
   assert.match(formatEquipmentStockIssues(issues), /Unavailable item.*not in inventory/);
+});
+
+test('requires item codes when equipment names match multiple inventory items', () => {
+  const issues = getEquipmentStockIssues(
+    [{ name: 'Speaker', qty: 1 }],
+    [
+      { item_code: 'INV-A', name: 'Speaker', stock: 2 },
+      { item_code: 'INV-B', name: 'Speaker', stock: 3 },
+    ],
+  );
+
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].ambiguous, true);
+  assert.match(formatEquipmentStockIssues(issues), /matches multiple inventory items/);
 });

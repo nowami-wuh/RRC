@@ -1,10 +1,20 @@
-export function getPackageCapacity(pkg) {
+export function getPackagePaxRange(pkg) {
   const note = String(pkg.note || '').toLowerCase();
   const lessThanMatch = note.match(/less than\s+(\d+)\s+pax/);
-  if (lessThanMatch) return Number(lessThanMatch[1]) - 1;
+  if (lessThanMatch) return { min: 0, max: Number(lessThanMatch[1]) - 1 };
+
+  const rangeMatch = note.match(/(\d+)\s*[-–]\s*(\d+)\s+pax/);
+  if (rangeMatch) return { min: Number(rangeMatch[1]), max: Number(rangeMatch[2]) };
 
   const upToMatch = note.match(/up to\s+(\d+)\s+pax/);
-  return upToMatch ? Number(upToMatch[1]) : null;
+  if (upToMatch) return { min: 0, max: Number(upToMatch[1]) };
+
+  const aboveMatch = note.match(/(\d+)\s+above\s+pax/);
+  return aboveMatch ? { min: Number(aboveMatch[1]), max: Number.POSITIVE_INFINITY } : null;
+}
+
+export function getPackageCapacity(pkg) {
+  return getPackagePaxRange(pkg)?.max ?? null;
 }
 
 export function getPackagePaxLabel(note) {
@@ -28,9 +38,9 @@ export function getPackagesForGuestCount(packages, guestCount) {
 
   const pax = Number(value);
   return packages
-    .map((pkg) => ({ pkg, capacity: getPackageCapacity(pkg) }))
-    .filter(({ capacity }) => capacity !== null && pax <= capacity)
-    .sort((first, second) => first.capacity - second.capacity)
+    .map((pkg) => ({ pkg, paxRange: getPackagePaxRange(pkg) }))
+    .filter(({ paxRange }) => paxRange && pax >= paxRange.min && pax <= paxRange.max)
+    .sort((first, second) => first.paxRange.max - second.paxRange.max)
     .map(({ pkg }) => pkg);
 }
 
@@ -39,14 +49,12 @@ export function recommendPackage(packages, guestCount) {
   if (!/^\d+$/.test(value)) return null;
 
   const pax = Number(value);
-  const supportedPackages = packages
-    .map((pkg) => ({ pkg, capacity: getPackageCapacity(pkg) }))
-    .filter(({ capacity }) => capacity !== null)
-    .sort((first, second) => first.capacity - second.capacity);
-  const fittingPackage = supportedPackages.find(({ capacity }) => pax <= capacity);
-  const recommendation = fittingPackage || supportedPackages[supportedPackages.length - 1];
+  const matchingPackage = packages
+    .map((pkg) => ({ pkg, paxRange: getPackagePaxRange(pkg) }))
+    .filter(({ paxRange }) => paxRange && pax >= paxRange.min && pax <= paxRange.max)
+    .sort((first, second) => first.paxRange.max - second.paxRange.max)[0];
 
-  return recommendation
-    ? { ...recommendation, exceedsCapacity: !fittingPackage }
+  return matchingPackage
+    ? { pkg: matchingPackage.pkg, capacity: matchingPackage.paxRange.max }
     : null;
 }

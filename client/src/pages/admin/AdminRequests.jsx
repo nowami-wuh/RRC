@@ -240,7 +240,9 @@ const packageBaseCost = { A: 4000, B: 8000, C: 15000, D: 28000 };
 
 function getPackageCode(name) {
   const match = String(name || '').trim().match(/^PACKAGE\s+(.+)$/i);
-  return match ? match[1].trim() : '';
+  return match
+    ? match[1].trim().replace(/\s*\+\s*PACKAGE\s+/gi, '+').replace(/\s*\+\s*/g, '+')
+    : '';
 }
 
 const defaultMobilizationFees = {
@@ -250,25 +252,6 @@ const defaultMobilizationFees = {
   'sta cruz': 3500,
   buenavista: 3000,
   torrijos: 5000,
-};
-
-const inventoryStock = {
-  'Main Powered Speaker Single 15 inch': { unit: 'pcs', available: 5 },
-  'Sub Powered Speaker': { unit: 'pc', available: 2 },
-  'Allen & Heat ZED10fx 6ch Audio Mixer': { unit: 'pc', available: 1, operatorRequired: true },
-  'Allen & Heat ZED10fx 6 ch Audio Mixer': { unit: 'pc', available: 1, operatorRequired: true },
-  '16ch Digital Audio Mixer': { unit: 'set', available: 1 },
-  '16 ch Digital Audio Mixer': { unit: 'set', available: 1 },
-  '32ch Digital Audio Mixer': { unit: 'set', available: 1 },
-  '32 ch Digital Audio Mixer': { unit: 'set', available: 1 },
-  'Wireless Mic': { unit: 'pcs', available: 4 },
-  'PAR LED Lights': { unit: 'pcs', available: 8 },
-  'Moving Head Lights': { unit: 'pcs', available: 4 },
-  'Laser Lights': { unit: 'pcs', available: 2 },
-  'Lighting Controller': { unit: 'set', available: 1 },
-  'LED Wall 35 panels': { unit: 'set', available: 1, operatorRequired: true },
-  'Fog Machine': { unit: 'unit', available: 2 },
-  'Smoke Machine': { unit: 'unit', available: 1 },
 };
 
 const statusTabs = [
@@ -329,10 +312,28 @@ function getBookingDateRange(booking) {
   return start && end ? { start: start <= end ? start : end, end: start <= end ? end : start } : null;
 }
 
-function bookingDatesOverlap(firstBooking, secondBooking) {
-  const firstRange = getBookingDateRange(firstBooking);
-  const secondRange = getBookingDateRange(secondBooking);
-  return Boolean(firstRange && secondRange && firstRange.start <= secondRange.end && secondRange.start <= firstRange.end);
+function getBookingTimeRange(booking) {
+  const dateRange = getBookingDateRange(booking);
+  if (!dateRange) return null;
+
+  const startOfDay = dateRange.start.getTime() / 60000;
+  const endOfDay = dateRange.end.getTime() / 60000;
+  const startTime = timeToMinutes(booking?.eventDetails?.timeStart);
+  const endTime = timeToMinutes(booking?.eventDetails?.timeEnd);
+  if (startTime === null || endTime === null) {
+    return { start: startOfDay, end: endOfDay + 24 * 60 };
+  }
+
+  const start = startOfDay + startTime;
+  let end = endOfDay + endTime;
+  if (end <= start && startOfDay === endOfDay) end += 24 * 60;
+  return end > start ? { start, end } : null;
+}
+
+function bookingTimesOverlap(firstBooking, secondBooking) {
+  const firstRange = getBookingTimeRange(firstBooking);
+  const secondRange = getBookingTimeRange(secondBooking);
+  return Boolean(firstRange && secondRange && firstRange.start < secondRange.end && secondRange.start < firstRange.end);
 }
 
 function peso(value) {
@@ -415,6 +416,8 @@ export default function AdminRequests() {
   const [activeSection, setActiveSection] = useState('approval');
   const [pkgDropdownOpen, setPkgDropdownOpen] = useState(false);
   const [packagesRefreshing, setPackagesRefreshing] = useState(false);
+  const [isPackageCombining, setIsPackageCombining] = useState(false);
+  const [combinedPackageCodes, setCombinedPackageCodes] = useState([]);
   const [currentEquipment, setCurrentEquipment] = useState({});
   const [approvalError, setApprovalError] = useState('');
   const [toast, setToast] = useState({ show: false, message: '', isError: false });
@@ -652,6 +655,8 @@ export default function AdminRequests() {
     setCurrentEquipment(nextEquipment);
     setActiveSection(result.status === 'pending' ? 'approval' : 'billing');
     setPkgDropdownOpen(false);
+    setIsPackageCombining(false);
+    setCombinedPackageCodes([]);
     setRejectReason('');
     setRejectReasonError('');
   };
@@ -823,6 +828,57 @@ export default function AdminRequests() {
     }));
     setCurrentEquipment(nextEquipment);
     setPkgDropdownOpen(false);
+    setIsPackageCombining(false);
+    setCombinedPackageCodes([]);
+  };
+
+  const togglePackageCombining = () => {
+    if (isPackageCombining) {
+      setIsPackageCombining(false);
+      return;
+    }
+    setCombinedPackageCodes(String(selectedBooking?.booking.package || '')
+      .split('+')
+      .map((code) => code.trim())
+      .filter(Boolean));
+    setIsPackageCombining(true);
+  };
+
+  const toggleCombinedPackage = (code) => {
+    setCombinedPackageCodes((previous) => previous.includes(code)
+      ? previous.filter((item) => item !== code)
+      : [...previous, code]);
+  };
+
+  const applyCombinedPackages = () => {
+    if (!selectedBooking || selectedBooking.status !== 'pending') return;
+    const selectedCodes = new Set(combinedPackageCodes);
+    const packageCodes = packageOptions
+      .filter((pkg) => selectedCodes.has(pkg.code))
+      .map((pkg) => pkg.code);
+    if (packageCodes.length < 2) {
+      showToastMessage('Select at least two packages to create a combined package.', true);
+      return;
+    }
+
+    const packageCode = packageCodes.join('+');
+    const packageItems = getPackageEquipment(packageCode);
+    const existingExtras = Object.fromEntries(
+      Object.entries(currentEquipment)
+        .filter(([category]) => !Object.prototype.hasOwnProperty.call(packageItems, category))
+        .map(([category, items]) => [category, cloneData(items)]),
+    );
+    const nextEquipment = { ...packageItems, ...existingExtras };
+    updateBooking(selectedBooking.booking.id, (booking) => ({
+      ...booking,
+      package: packageCode,
+      promoApplied: false,
+      equipment: cloneData(nextEquipment),
+    }));
+    setCurrentEquipment(nextEquipment);
+    setIsPackageCombining(false);
+    setCombinedPackageCodes(packageCodes);
+    setPkgDropdownOpen(false);
   };
 
   const togglePackageDropdown = async () => {
@@ -849,7 +905,8 @@ export default function AdminRequests() {
       if (!item) return prev;
       if (cat === 'ADD-ONS') return prev;
       if (isPackageEquipment(cat, item)) return prev;
-      if (delta === 1 && getAvailableEquipmentQty(item.name) === 0) return prev;
+      const availableToAdd = getAvailableEquipmentQty(item.name, item.id);
+      if (delta === 1 && (availableToAdd === null || availableToAdd <= 0)) return prev;
       if (delta === 1) item.qty += 1;
       if (delta === -1 && item.qty > 1) item.qty -= 1;
       const updatedEquipment = cloneData(next);
@@ -908,7 +965,11 @@ export default function AdminRequests() {
     }
 
     const available = getAvailableEquipmentQty(name);
-    if (available !== null && available < 1) {
+    if (available === null) {
+      setAddEquipError(`${name} is not linked to inventory.`);
+      return;
+    }
+    if (available < 1) {
       setAddEquipError(`No units are available for ${name}.`);
       return;
     }
@@ -1131,34 +1192,56 @@ export default function AdminRequests() {
     if (selectedBooking?.booking.requestType === 'rent') {
       return getRentEquipmentAmount(selectedBooking.booking);
     }
-    const packageCode = selectedBooking?.booking.package;
-    const configuredPackage = pricingPackages.find((pkg) =>
-      String(pkg.name || '').trim().toUpperCase() === `PACKAGE ${packageCode}`,
-    );
-    return Number(configuredPackage?.price) || packageBaseCost[packageCode] || 0;
+    const packageCodes = String(selectedBooking?.booking.package || '')
+      .split('+')
+      .map((code) => code.trim())
+      .filter(Boolean);
+    return packageCodes.reduce((total, packageCode) => {
+      const configuredPackage = pricingPackages.find((pkg) =>
+        String(pkg.name || '').trim().toUpperCase() === `PACKAGE ${packageCode.toUpperCase()}`,
+      );
+      return total + (Number(configuredPackage?.price) || packageBaseCost[packageCode] || 0);
+    }, 0);
   };
 
   const getPackageEquipment = (pkg) => {
-    const configuredPackage = pricingPackages.find((item) =>
-      String(item.name || '').trim().toUpperCase() === `PACKAGE ${pkg}`,
-    );
-    if (!configuredPackage?.groups) return cloneData(packageEquipment[pkg] || {});
-
-    return Object.fromEntries(configuredPackage.groups.map((group) => [
-      group.category,
-      (group.items || []).map((item) => {
-        const parts = String(item.qty || '1 pc').split(' ');
-        const inventoryItem = getInventoryItem(item.name);
-        return {
-          ...(item.inventoryId || item.id || inventoryItem?.id
-            ? { id: item.inventoryId || item.id || inventoryItem.id }
-            : {}),
-          name: item.name,
-          qty: Number(parts[0]) || 1,
-          unit: parts.slice(1).join(' ') || 'pc',
-        };
-      }),
-    ]));
+    const packageCodes = String(pkg || '').split('+').map((code) => code.trim()).filter(Boolean);
+    const equipment = {};
+    packageCodes.forEach((packageCode) => {
+      const configuredPackage = pricingPackages.find((item) =>
+        String(item.name || '').trim().toUpperCase() === `PACKAGE ${packageCode.toUpperCase()}`,
+      );
+      const groups = configuredPackage?.groups
+        || Object.entries(packageEquipment[packageCode] || {}).map(([category, items]) => ({ category, items }));
+      groups.forEach((group) => {
+        if (!equipment[group.category]) equipment[group.category] = [];
+        (group.items || []).forEach((item) => {
+          const quantityParts = String(item.qty || '1 pc').trim().match(/^(\d+)\s*(.*)$/);
+          const inventoryItem = getInventoryItem(item.name);
+          const itemId = item.inventoryId || item.id || inventoryItem?.id;
+          const unit = quantityParts?.[2] || 'pc';
+          const quantity = Number(quantityParts?.[1]) || 1;
+          const existingItem = equipment[group.category].find((candidate) => (
+            (itemId && candidate.id && String(itemId) === String(candidate.id))
+            || (
+              String(candidate.name || '').trim().toLowerCase() === String(item.name || '').trim().toLowerCase()
+              && String(candidate.unit || '').toLowerCase() === unit.toLowerCase()
+            )
+          ));
+          if (existingItem) {
+            existingItem.qty += quantity;
+          } else {
+            equipment[group.category].push({
+              ...(itemId ? { id: itemId } : {}),
+              name: item.name,
+              qty: quantity,
+              unit,
+            });
+          }
+        });
+      });
+    });
+    return equipment;
   };
 
   const isPackageEquipment = (category, item) => {
@@ -1167,7 +1250,11 @@ export default function AdminRequests() {
     }
 
     return (getPackageEquipment(selectedBooking.booking.package)[category] || [])
-      .some((packageItem) => packageItem.name === item.name);
+      .some((packageItem) => (
+        packageItem.id && item.id
+          ? String(packageItem.id) === String(item.id)
+          : packageItem.name === item.name
+      ));
   };
 
   const getAddOnCatalog = () => pricingPackages
@@ -1178,56 +1265,75 @@ export default function AdminRequests() {
       promo: Number(item.promo) || 0,
     }));
 
-  const getInventoryItem = (name) => {
+  const getInventoryItem = (name, itemCode) => {
+    if (itemCode) {
+      const codeMatch = inventoryItems.find((item) => String(item.id) === String(itemCode));
+      if (codeMatch) return codeMatch;
+    }
     const normalizedName = String(name || '').trim().toLowerCase();
-    const liveItem = inventoryItems.find((item) => String(item.name || '').trim().toLowerCase() === normalizedName);
-    if (liveItem) return liveItem;
-    return inventoryStock[name] || Object.entries(inventoryStock).find(([inventoryName]) =>
-      inventoryName.trim().toLowerCase() === normalizedName,
-    )?.[1] || null;
+    const nameMatches = inventoryItems.filter((item) => String(item.name || '').trim().toLowerCase() === normalizedName);
+    return nameMatches.length === 1 ? nameMatches[0] : null;
   };
 
-  const getCurrentEquipmentQty = (name) => Object.values(currentEquipment).flat().reduce((total, item) => (
-    String(item.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase()
-      ? total + (Number(item.qty) || 0)
-      : total
+  const equipmentMatches = (item, name, itemCode) => {
+    const itemHasCode = item.id !== undefined && item.id !== null;
+    if (itemCode && itemHasCode && String(item.id) === String(itemCode)) return true;
+    const sameName = String(item.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase();
+    if (!sameName) return false;
+
+    const requestedInventory = getInventoryItem(name, itemCode);
+    const reservedInventory = getInventoryItem(item.name, item.id);
+    return requestedInventory && reservedInventory
+      ? String(requestedInventory.id) === String(reservedInventory.id)
+      : true;
+  };
+
+  const getCurrentEquipmentQty = (name, itemCode) => Object.values(currentEquipment).flat().reduce((total, item) => (
+    equipmentMatches(item, name, itemCode) ? total + (Number(item.qty) || 0) : total
   ), 0);
 
-  const getReservedEquipmentQty = (name) => Object.entries(bookings).reduce((total, [status, statusBookings]) => {
-    if (['denied', 'cancelled'].includes(String(status).toLowerCase())) return total;
+  const getReservedEquipmentQty = (name, itemCode) => Object.entries(bookings).reduce((total, [status, statusBookings]) => {
+    if (['denied', 'cancelled', 'completed'].includes(String(status).toLowerCase())) return total;
 
     return total + statusBookings.reduce((statusTotal, booking) => statusTotal + Object.values(booking.equipment || {}).flat().reduce((bookingTotal, item) => (
-      String(item.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase()
+      equipmentMatches(item, name, itemCode)
         ? bookingTotal + (Number(item.qty) || 0)
         : bookingTotal
     ), 0), 0);
   }, 0);
 
-  const getConfirmedEquipmentQtyForDate = (name) => Object.entries(bookings).reduce((total, [status, statusBookings]) => {
-    const isConfirmed = ['approved', 'upcoming', 'confirmed', 'paid'].includes(status);
-    if (!isConfirmed) return total;
+  const getReservedEquipmentQtyForEvent = (name, itemCode) => Object.entries(bookings).reduce((total, [status, statusBookings]) => {
+    if (['denied', 'cancelled', 'completed'].includes(String(status).toLowerCase())) return total;
 
     return total + statusBookings.reduce((statusTotal, booking) => {
-      if (booking.id === selectedBooking?.booking.id || !bookingDatesOverlap(booking, selectedBooking?.booking)) {
+      if (booking.id === selectedBooking?.booking.id || !bookingTimesOverlap(booking, selectedBooking?.booking)) {
         return statusTotal;
       }
       return statusTotal + Object.values(booking.equipment || {}).flat().reduce((bookingTotal, item) => (
-        String(item.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase()
+        equipmentMatches(item, name, itemCode)
           ? bookingTotal + (Number(item.qty) || 0)
           : bookingTotal
       ), 0);
     }, 0);
   }, 0);
 
-  const getAvailableEquipmentQty = (name) => {
-    const inventoryItem = getInventoryItem(name);
+  const getEventEquipmentAvailableQty = (name, itemCode) => {
+    const inventoryItem = getInventoryItem(name, itemCode);
     if (!inventoryItem) return null;
     const stock = Number(inventoryItem.stock ?? inventoryItem.available);
     if (!Number.isFinite(stock)) return null;
 
-    const totalInventory = stock + getReservedEquipmentQty(name);
-    const confirmedForDate = getConfirmedEquipmentQtyForDate(name);
-    return Math.max(0, totalInventory - confirmedForDate - getCurrentEquipmentQty(name));
+    const inventoryTotal = Number(inventoryItem.totalStock);
+    const totalInventory = Number.isFinite(inventoryTotal)
+      ? inventoryTotal
+      : stock + getReservedEquipmentQty(name, inventoryItem.id);
+    return Math.max(0, totalInventory - getReservedEquipmentQtyForEvent(name, inventoryItem.id));
+  };
+
+  const getAvailableEquipmentQty = (name, itemCode) => {
+    const availableForEvent = getEventEquipmentAvailableQty(name, itemCode);
+    if (availableForEvent === null) return null;
+    return Math.max(0, availableForEvent - getCurrentEquipmentQty(name, itemCode));
   };
 
   const getAddOnFee = (booking) => {
@@ -1292,9 +1398,12 @@ export default function AdminRequests() {
     };
     const booking = selectedBooking.booking;
     let equipAmt = calcEquipmentAmount();
-    const configuredPackage = pricingPackages.find((pkg) =>
-      String(pkg.name || '').trim().toUpperCase() === `PACKAGE ${booking.package}`,
-    );
+    const packageCodes = String(booking.package || '').split('+').filter(Boolean);
+    const configuredPackage = packageCodes.length === 1
+      ? pricingPackages.find((pkg) =>
+        String(pkg.name || '').trim().toUpperCase() === `PACKAGE ${packageCodes[0].trim().toUpperCase()}`,
+      )
+      : null;
     const promoPrice = Number(configuredPackage?.promo) || 0;
     if (booking.promoApplied && promoPrice > 0) equipAmt = promoPrice;
     const mobFee = booking.requestType === 'booking' ? getMobilizationFee(booking) : 0;
@@ -1339,7 +1448,7 @@ export default function AdminRequests() {
       price: item.price,
     }))
     .filter((item) => item.code);
-  const anyOperatorRequired = categories.some((cat) => currentEquipment[cat].some((item) => getInventoryItem(item.name)?.requiresAuth || getInventoryItem(item.name)?.operatorRequired));
+  const anyOperatorRequired = categories.some((cat) => currentEquipment[cat].some((item) => getInventoryItem(item.name, item.id)?.requiresAuth || getInventoryItem(item.name, item.id)?.operatorRequired));
 
   return (
     <section className="requests-admin-page">
@@ -1671,6 +1780,36 @@ export default function AdminRequests() {
                     </div>
                   </div>
                 )}
+                {isEditable && !isRentBooking && (
+                  <div className="package-combine-control">
+                    <button
+                      type="button"
+                      className="package-combine-toggle"
+                      onClick={togglePackageCombining}
+                    >
+                      {isPackageCombining ? 'Cancel combined package' : 'Combine packages'}
+                    </button>
+                    {isPackageCombining && (
+                      <div className="package-combine-panel">
+                        <p>Select at least two packages. Their equipment quantities will be combined and their regular rates added together.</p>
+                        {packageOptions.map((pkg) => (
+                          <label className="package-combine-option" key={pkg.id}>
+                            <input
+                              type="checkbox"
+                              checked={combinedPackageCodes.includes(pkg.code)}
+                              onChange={() => toggleCombinedPackage(pkg.code)}
+                            />
+                            <span>{pkg.name}</span>
+                            <strong>{peso(pkg.price)}</strong>
+                          </label>
+                        ))}
+                        <button type="button" className="package-combine-apply" onClick={applyCombinedPackages}>
+                          Apply combined package
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {!isRentBooking && selectedBooking.booking.packageSuggestion && (
                   <div className="package-suggestion-note">
                     Customer preference: <strong>{selectedBooking.booking.packageSuggestion}</strong>. The admin will make the final package selection.
@@ -1717,7 +1856,7 @@ export default function AdminRequests() {
                 <div className="equip-table">
                   <div className="equip-header">
                     <span className="col-name">Equipment Type</span>
-                    <span className="col-qty">Quantity</span>
+                    <span className="col-qty">Req. / Avail.</span>
                     <span className="col-unit">Unit</span>
                   </div>
                   <div id="equipRows">
@@ -1732,26 +1871,38 @@ export default function AdminRequests() {
                             const packageItem = isPackageEquipment(cat, item);
                             const rowEditable = isEditable && !packageItem;
                             const quantityEditable = rowEditable && cat !== 'ADD-ONS';
+                            const eventAvailable = getEventEquipmentAvailableQty(item.name, item.id);
+                            const availableToAdd = getAvailableEquipmentQty(item.name, item.id);
+                            const hasStockShortage = eventAvailable !== null && eventAvailable < Number(item.qty);
                             return (
                               <div key={`${cat}-${idx}`} className={`equip-row ${rowEditable ? 'removable' : ''}`}>
                                 {rowEditable && (
                                   <button className="equip-remove-x" onClick={() => removeEquipmentItem(cat, idx)} title="Remove">&times;</button>
                                 )}
                                 <span>{item.name}</span>
-                                {quantityEditable ? (
-                                  <span className="qty-stepper">
-                                    <button className="qty-btn" onClick={() => adjustEquipmentQty(cat, idx, -1)}>−</button>
-                                    <span className="qty-val">{item.qty}</span>
-                                    <button
-                                      className="qty-btn"
-                                      onClick={() => adjustEquipmentQty(cat, idx, 1)}
-                                      disabled={getAvailableEquipmentQty(item.name) === 0}
-                                      title={getAvailableEquipmentQty(item.name) === 0 ? 'No more inventory available' : 'Add one'}
-                                    >+</button>
-                                  </span>
-                                ) : (
-                                  <span className="equip-qty-static">{item.qty}</span>
-                                )}
+                                <span className="equipment-quantity-summary">
+                                  {quantityEditable ? (
+                                    <span className="qty-stepper">
+                                      <button className="qty-btn" onClick={() => adjustEquipmentQty(cat, idx, -1)}>−</button>
+                                      <span className="qty-val">{item.qty}</span>
+                                      <button
+                                        className="qty-btn"
+                                        onClick={() => adjustEquipmentQty(cat, idx, 1)}
+                                        disabled={availableToAdd === null || availableToAdd <= 0}
+                                        title={availableToAdd === null
+                                          ? 'Not linked to inventory'
+                                          : availableToAdd <= 0
+                                            ? 'No more inventory available'
+                                            : 'Add one'}
+                                      >+</button>
+                                    </span>
+                                  ) : (
+                                    <span className="equip-qty-static">{item.qty}</span>
+                                  )}
+                                  <small className={hasStockShortage ? 'equipment-stock-note shortage' : 'equipment-stock-note'}>
+                                    {item.qty} req. / {eventAvailable === null ? 'not linked' : `${eventAvailable} avail.`}
+                                  </small>
+                                </span>
                                 <span className="equip-unit">{item.unit}</span>
                               </div>
                             );
@@ -1787,7 +1938,7 @@ export default function AdminRequests() {
                         {isRentBooking
                           ? 'Rental equipment'
                           : selectedBooking.booking.package
-                            ? `PACKAGE ${selectedBooking.booking.package}`
+                            ? `PACKAGE ${String(selectedBooking.booking.package).split('+').join(' + PACKAGE ')}`
                             : 'Package not selected'}
                       </span>
                     </div>
@@ -1913,7 +2064,8 @@ export default function AdminRequests() {
                   </div>
                 )}
                 <div className="billing-actions">
-                  {selectedBooking.status === 'pending' && (
+                  {selectedBooking.status === 'pending'
+                    && !String(selectedBooking.booking.package || '').includes('+') && (
                     <button className={`btn-promo ${selectedBooking.booking.promoApplied ? 'applied' : ''}`} onClick={togglePromo}>
                       {selectedBooking.booking.promoApplied ? 'Promo Applied ✓' : 'Apply Promo'}
                     </button>

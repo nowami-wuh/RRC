@@ -4,6 +4,8 @@ import { hasEventEnded } from '../eventStatus.js';
 import { sendAdminNewRequestEmail, sendRequestConfirmationEmail } from '../mailer.js';
 import {
   parseEquipmentList,
+  completeEventAndReleaseInventory,
+  releaseCompletedInventoryReservations,
   validateEquipmentStock,
   validatePackageInventory,
   reserveEquipmentStock,
@@ -76,6 +78,7 @@ function getNextDateString(value) {
 }
 
 async function completePastEvents(rows) {
+  await releaseCompletedInventoryReservations();
   const eligibleStatuses = new Set(['upcoming', 'confirmed', 'paid']);
   const expiredRequests = rows.filter((row) => (
     eligibleStatuses.has(String(row.status || '').toLowerCase())
@@ -83,15 +86,7 @@ async function completePastEvents(rows) {
   ));
 
   const completedCodes = await Promise.all(expiredRequests.map(async (row) => {
-    const result = await execute(
-      'UPDATE requests SET status = ?, status_updated_at = CURRENT_TIMESTAMP WHERE request_code = ? AND status = ?',
-      [
-        'completed',
-        row.request_code,
-        row.status,
-      ],
-    );
-    return result.affectedRows ? row.request_code : null;
+    return await completeEventAndReleaseInventory(row) ? row.request_code : null;
   }));
 
   return completedCodes.filter(Boolean);
@@ -121,10 +116,16 @@ function formatRequest(row) {
 
 router.get('/inventory', async (req, res) => {
   try {
-    const range = normalizeAvailabilityRange(req.query.startDate, req.query.endDate || req.query.startDate);
+    const range = normalizeAvailabilityRange(
+      req.query.startDate,
+      req.query.endDate || req.query.startDate,
+      req.query.startTime,
+      req.query.endTime,
+    );
     if (range === undefined) {
       return res.status(400).json({ error: 'A valid inventory date range is required.' });
     }
+    await releaseCompletedInventoryReservations();
     let excludedRequestCode = '';
     const requestedExclusion = String(req.query.excludeRequestCode || '').trim();
     if (requestedExclusion && req.user?.role === 'customer') {
@@ -139,7 +140,7 @@ router.get('/inventory', async (req, res) => {
     const [rows, activeRequests] = await Promise.all([
       query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC'),
       range
-        ? query(`SELECT request_code, customer_public_id, status, event_json, equipment_json FROM requests
+        ? query(`SELECT request_code, customer_public_id, status, event_json, equipment_json, inventory_released_at FROM requests
           WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
         : Promise.resolve([]),
     ]);
@@ -266,7 +267,12 @@ router.patch('/:requestCode', async (req, res) => {
     if (!isCurrentOrFutureDate(event.endDate) || event.endDate < event.date) {
       return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
     }
-    const range = { start: event.date, end: event.endDate };
+    const range = {
+      start: event.date,
+      end: event.endDate,
+      startTime: event.timeStart,
+      endTime: event.timeEnd,
+    };
     const equipment = payload.equipment === undefined
       ? parseEquipmentList(current.equipment_json)
       : parseEquipmentList(payload.equipment);
@@ -474,8 +480,8 @@ router.patch('/:requestCode/cancel', async (req, res) => {
     await execute('UPDATE requests SET status = ? WHERE request_code = ?', ['cancelled', requestCode]);
 
     // Release reserved equipment stock if request was active
-    const ACTIVE_STATUSES = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed'];
-    if (ACTIVE_STATUSES.includes(String(current.status).toLowerCase())) {
+    const ACTIVE_STATUSES = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid'];
+    if (ACTIVE_STATUSES.includes(String(current.status).toLowerCase()) && !current.inventory_released_at) {
       const equipmentItems = parseEquipmentList(current.equipment_json);
       await releaseEquipmentStock(equipmentItems);
     }
@@ -533,7 +539,12 @@ router.post('/', async (req, res) => {
     if (endDate < payload.date) {
       return res.status(400).json({ error: 'The event end date must be on or after the start date.' });
     }
-    const inventoryDateRange = { start: payload.date, end: endDate };
+    const inventoryDateRange = {
+      start: payload.date,
+      end: endDate,
+      startTime: payload.timeStart,
+      endTime: payload.timeEnd,
+    };
     const deliveryMethod = requestType === 'rent' && payload.deliveryMethod === 'delivery'
       ? 'delivery'
       : 'pickup';

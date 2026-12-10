@@ -135,6 +135,7 @@ export async function ensureDatabaseSchema() {
       additional_notes TEXT NULL,
       service_agreement_accepted TINYINT(1) NOT NULL DEFAULT 0,
       status_updated_at TIMESTAMP NULL DEFAULT NULL,
+      inventory_released_at TIMESTAMP NULL DEFAULT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_requests_customer (customer_public_id),
       INDEX idx_requests_status (status)
@@ -159,6 +160,7 @@ export async function ensureDatabaseSchema() {
   await addColumnIfMissing('ALTER TABLE requests ADD COLUMN denial_reason TEXT NULL AFTER billing_json');
   await addColumnIfMissing('ALTER TABLE requests ADD COLUMN service_agreement_accepted TINYINT(1) NOT NULL DEFAULT 0 AFTER additional_notes');
   await addColumnIfMissing('ALTER TABLE requests ADD COLUMN status_updated_at TIMESTAMP NULL DEFAULT NULL AFTER service_agreement_accepted');
+  await addColumnIfMissing('ALTER TABLE requests ADD COLUMN inventory_released_at TIMESTAMP NULL DEFAULT NULL AFTER status_updated_at');
   await execute(`
     UPDATE requests
     SET status_updated_at = CURRENT_TIMESTAMP

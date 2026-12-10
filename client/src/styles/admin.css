@@ -4770,10 +4770,40 @@ body {
 .requests-admin-page .pkg-option:last-child { border-bottom: none; }
 .requests-admin-page .pkg-option:hover { background: #f5f7fb; }
 .requests-admin-page .pkg-option.selected { background: #e8f0fb; font-family: 'Garet Heavy', sans-serif; color: var(--dark-blue); }
+.requests-admin-page .package-combine-control { margin: 10px 0 14px; }
+.requests-admin-page .package-combine-toggle,
+.requests-admin-page .package-combine-apply {
+    border: 1px solid #aebfe0;
+    border-radius: 6px;
+    background: #eaf0fb;
+    color: var(--dark-blue);
+    padding: 8px 12px;
+    font: 700 12px 'Garet Heavy', sans-serif;
+    cursor: pointer;
+}
+.requests-admin-page .package-combine-panel {
+    margin-top: 8px;
+    padding: 12px;
+    border: 1px solid #c8d3e6;
+    border-radius: 7px;
+    background: #f8faff;
+}
+.requests-admin-page .package-combine-panel > p { margin: 0 0 8px; color: var(--text-gray); font-size: 12px; line-height: 1.5; }
+.requests-admin-page .package-combine-option {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 2px;
+    border-bottom: 1px solid #e8edf5;
+    font-size: 13px;
+}
+.requests-admin-page .package-combine-option strong { color: var(--dark-blue); white-space: nowrap; }
+.requests-admin-page .package-combine-apply { margin-top: 10px; }
 .requests-admin-page .equip-table { display: flex; flex-direction: column; }
 .requests-admin-page .equip-header {
     display: grid;
-    grid-template-columns: 1fr 110px 70px;
+    grid-template-columns: minmax(0, 1fr) 120px 55px;
     font-family: 'Garet Heavy', sans-serif;
     font-size: 14px;
     font-weight: 700;
@@ -4794,14 +4824,17 @@ body {
 .requests-admin-page .equip-category-divider { border: none; border-top: 1.5px dashed #ddd; margin: 0 0 6px; }
 .requests-admin-page .equip-row {
     display: grid;
-    grid-template-columns: 1fr 110px 70px;
+    grid-template-columns: minmax(0, 1fr) 120px 55px;
     align-items: center;
     padding: 8px 4px;
     border-bottom: 1px solid #f4f4f4;
     font-size: 14px;
     color: var(--text-dark);
 }
-.requests-admin-page .equip-row.removable { display: grid; grid-template-columns: 18px 1fr 110px 70px; gap: 6px; }
+.requests-admin-page .equip-row.removable { display: grid; grid-template-columns: 18px minmax(0, 1fr) 120px 55px; gap: 6px; }
+.requests-admin-page .equipment-quantity-summary { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 3px; }
+.requests-admin-page .equipment-stock-note { color: #53647b; font-size: 10px; line-height: 1.2; text-align: center; white-space: nowrap; }
+.requests-admin-page .equipment-stock-note.shortage { color: #b42318; font-weight: 700; }
 .requests-admin-page .equip-remove-x {
     background: none;
     border: none;
@@ -4958,6 +4991,10 @@ body {
     }
     .requests-admin-page .pkg-option { gap: 8px; padding: 10px 12px; }
     .requests-admin-page .pkg-option-price { min-width: 132px; grid-template-columns: 7px minmax(0, 1fr) 7px; }
+    .requests-admin-page .equip-header { grid-template-columns: minmax(0, 1fr) 112px 42px; font-size: 12px; }
+    .requests-admin-page .equip-row { grid-template-columns: minmax(0, 1fr) 112px 42px; font-size: 12px; }
+    .requests-admin-page .equip-row.removable { grid-template-columns: 16px minmax(0, 1fr) 112px 42px; gap: 4px; }
+    .requests-admin-page .equipment-stock-note { font-size: 9px; }
 }
 .requests-admin-page .billing-fee-input {
     width: 120px;

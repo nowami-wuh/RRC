@@ -16,8 +16,20 @@ test('recommends the smallest package that fits the guest count', () => {
 
 test('marks guest counts above the largest listed package capacity', () => {
   const recommendation = recommendPackage(packages, '501');
-  assert.equal(recommendation.pkg.name, 'Package C');
-  assert.equal(recommendation.exceedsCapacity, true);
+  assert.equal(recommendation, null);
+});
+
+test('supports inclusive ranges and open-ended guest capacities', () => {
+  const tiers = [
+    { name: 'Package C', note: 'for 100-250 pax' },
+    { name: 'Package D', note: 'for 250 above pax' },
+  ];
+
+  assert.equal(recommendPackage(tiers, '99'), null);
+  assert.equal(recommendPackage(tiers, '100').pkg.name, 'Package C');
+  assert.equal(recommendPackage(tiers, '250').pkg.name, 'Package C');
+  assert.equal(recommendPackage(tiers, '251').pkg.name, 'Package D');
+  assert.deepEqual(getPackagesForGuestCount(tiers, '99'), []);
 });
 
 test('does not recommend a package before a valid guest count is entered', () => {

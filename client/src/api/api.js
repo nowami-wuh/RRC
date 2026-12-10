@@ -197,11 +197,19 @@ export function fetchRequests(customerId) {
   });
 }
 
-export function fetchInventory(startDate, endDate = startDate, excludeRequestCode = '') {
+export function fetchInventory(
+  startDate,
+  endDate = startDate,
+  excludeRequestCode = '',
+  startTime = '',
+  endTime = '',
+) {
   const params = new URLSearchParams();
   if (startDate) params.set('startDate', startDate);
   if (endDate) params.set('endDate', endDate);
   if (excludeRequestCode) params.set('excludeRequestCode', excludeRequestCode);
+  if (startTime) params.set('startTime', startTime);
+  if (endTime) params.set('endTime', endTime);
   const query = params.toString();
   return request(`/requests/inventory${query ? `?${query}` : ''}`, {
     cacheTtlMs: 15000,
@@ -252,10 +260,12 @@ export function markAllNotificationsRead(customerId) {
 }
 
 
-export function fetchPackages(startDate, endDate = startDate) {
+export function fetchPackages(startDate, endDate = startDate, startTime = '', endTime = '') {
   const params = new URLSearchParams();
   if (startDate) params.set('startDate', startDate);
   if (endDate) params.set('endDate', endDate);
+  if (startTime) params.set('startTime', startTime);
+  if (endTime) params.set('endTime', endTime);
   const query = params.toString();
   return request(`/packages${query ? `?${query}` : ''}`, {
     cache: 'no-store',

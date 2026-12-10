@@ -1,6 +1,10 @@
 import { execute, parseJson, query } from './db.js';
 import { hasEventEnded } from './eventStatus.js';
-import { releaseEquipmentStock, parseEquipmentList } from './inventoryHelpers.js';
+import {
+  completeEventAndReleaseInventory,
+  releaseEquipmentStock,
+  parseEquipmentList,
+} from './inventoryHelpers.js';
 import {
   sendAdminPendingRequestReminderEmail,
   sendAdminRequestExpiryEmail,
@@ -193,11 +197,7 @@ export async function expireStaleRequests() {
       if (['upcoming', 'confirmed', 'paid'].includes(currentStatus)) {
         const event = parseJson(request.event_json, {});
         if (hasEventEnded(event)) {
-          await execute(
-            `UPDATE requests SET status = 'completed', status_updated_at = CURRENT_TIMESTAMP
-             WHERE request_code = ? AND status = ?`,
-            [request.request_code, request.status],
-          );
+          await completeEventAndReleaseInventory(request);
         }
       } else if (currentStatus === 'pending') {
         const event = parseJson(request.event_json, {});

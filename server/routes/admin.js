@@ -4,12 +4,15 @@ import { hasEventEnded } from '../eventStatus.js';
 import { sendRequestStatusEmail, sendChatReplyEmail } from '../mailer.js';
 import {
   attachInventoryAvailability,
+  completeEventAndReleaseInventory,
   parseEquipmentList,
+  releaseCompletedInventoryReservations,
   validateEquipmentStock,
   reserveEquipmentStock,
   releaseEquipmentStock,
 } from '../inventoryHelpers.js';
 import { DEFAULT_DAILY_BOOKING_LIMIT } from '../bookingCapacity.js';
+import { calculateInventoryAvailability, getEquipmentInUseCounts } from '../inventoryAvailability.js';
 
 const router = express.Router();
 
@@ -66,6 +69,7 @@ function formatEventTime(start, end) {
 }
 
 async function completePastEvents(rows) {
+  await releaseCompletedInventoryReservations();
   const eligibleStatuses = new Set(['upcoming', 'confirmed', 'paid']);
   const expiredRequests = rows.filter((row) => (
     eligibleStatuses.has(String(row.status || '').toLowerCase())
@@ -73,15 +77,7 @@ async function completePastEvents(rows) {
   ));
 
   const completedCodes = await Promise.all(expiredRequests.map(async (row) => {
-    const result = await execute(
-      'UPDATE requests SET status = ?, status_updated_at = CURRENT_TIMESTAMP WHERE request_code = ? AND status = ?',
-      [
-        'completed',
-        row.request_code,
-        row.status,
-      ],
-    );
-    return result.affectedRows ? row.request_code : null;
+    return await completeEventAndReleaseInventory(row) ? row.request_code : null;
   }));
 
   return completedCodes.filter(Boolean);
@@ -182,7 +178,13 @@ router.delete('/requests/:requestCode', async (req, res) => {
     }
 
     const request = rows[0];
-    await releaseEquipmentStock(parseEquipmentList(request.equipment_json));
+    const requestStatus = String(request.status || '').toLowerCase();
+    const hasReservedInventory = [
+      'pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed',
+    ].includes(requestStatus) && !request.inventory_released_at;
+    if (hasReservedInventory) {
+      await releaseEquipmentStock(parseEquipmentList(request.equipment_json));
+    }
 
     const event = parseJson(request.event_json, {});
     const eventDate = event.date ? formatYMD(event.date) : null;
@@ -210,6 +212,7 @@ router.delete('/requests/:requestCode', async (req, res) => {
 
 router.patch('/requests/:requestCode', async (req, res) => {
   try {
+    await releaseCompletedInventoryReservations();
     const { requestCode } = req.params;
     const { status, package: pkg, equipment, additional, event, billing, denialReason } = req.body;
 
@@ -273,7 +276,7 @@ router.patch('/requests/:requestCode', async (req, res) => {
       }
     }
 
-    const ACTIVE_STATUSES = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed'];
+    const ACTIVE_STATUSES = ['pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid'];
     const oldStatus = String(currentReq.status || '').toLowerCase();
     const newStatus = requestedStatus || oldStatus;
 
@@ -287,7 +290,12 @@ router.patch('/requests/:requestCode', async (req, res) => {
     const inventoryEndDate = String(inventoryEvent.endDate || inventoryStartDate);
     const inventoryDateRange = /^\d{4}-\d{2}-\d{2}$/.test(inventoryStartDate)
       && /^\d{4}-\d{2}-\d{2}$/.test(inventoryEndDate)
-      ? { start: inventoryStartDate, end: inventoryEndDate < inventoryStartDate ? inventoryStartDate : inventoryEndDate }
+      ? {
+        start: inventoryStartDate,
+        end: inventoryEndDate < inventoryStartDate ? inventoryStartDate : inventoryEndDate,
+        startTime: inventoryEvent.timeStart,
+        endTime: inventoryEvent.timeEnd,
+      }
       : null;
 
     if (oldIsActive && !newIsActive) {
@@ -318,6 +326,11 @@ router.patch('/requests/:requestCode', async (req, res) => {
     if (status !== undefined)       { updates.push('status = ?');         params.push(status); }
     if (requestedStatus && requestedStatus !== oldStatus) {
       updates.push('status_updated_at = CURRENT_TIMESTAMP');
+    }
+    if (requestedStatus === 'completed') {
+      updates.push('inventory_released_at = CURRENT_TIMESTAMP');
+    } else if (oldStatus === 'completed' && newIsActive) {
+      updates.push('inventory_released_at = NULL');
     }
     if (pkg !== undefined)          { updates.push('package_json = ?');   params.push(pkg ? safeJson(pkg) : null); }
     if (equipment !== undefined)    { updates.push('equipment_json = ?'); params.push(safeJson(equipment)); }
@@ -557,22 +570,21 @@ router.post('/inquiries', async (req, res) => {
 
 router.get('/inventory', async (req, res) => {
   try {
+    await releaseCompletedInventoryReservations();
     const [rows, activeRequests] = await Promise.all([
       query('SELECT * FROM inventory_items ORDER BY category ASC, id ASC'),
-      query(`SELECT equipment_json FROM requests
-        WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`),
+      query(`SELECT status, event_json, equipment_json FROM requests
+        WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid')`),
     ]);
-    const inUseCounts = new Map();
-    activeRequests.forEach((request) => {
-      parseEquipmentList(request.equipment_json).forEach(({ itemCode, qty }) => {
-        inUseCounts.set(itemCode, (inUseCounts.get(itemCode) || 0) + qty);
-      });
-    });
+    const inventoryAvailability = calculateInventoryAvailability(rows, activeRequests, null);
+    const inUseCounts = getEquipmentInUseCounts(activeRequests, new Date(), rows);
 
     res.json({
-      items: rows.map((row) => {
+      items: inventoryAvailability.map((row) => {
         const units = parseJson(row.notes, []);
-        let remainingInUse = inUseCounts.get(String(row.item_code)) || 0;
+        let remainingInUse = inUseCounts.get(String(row.item_code))
+          || inUseCounts.get(String(row.name || '').trim().toLowerCase())
+          || 0;
         const inUseUnitIds = Array.isArray(units)
           ? units.reduce((ids, unit) => {
             if (remainingInUse > 0) {
@@ -588,6 +600,7 @@ router.get('/inventory', async (req, res) => {
           category: row.category,
           name: row.name,
           stock: Math.max(0, Number(row.stock) || 0),
+          totalStock: row.totalStock,
           requiresAuth: Boolean(row.requires_auth),
           notes: row.notes,
           inUseUnitIds,

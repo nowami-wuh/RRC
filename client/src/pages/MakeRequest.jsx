@@ -287,7 +287,13 @@ export default function MakeRequest() {
     try {
       const startDate = rentForm.date;
       const endDate = rentForm.endDate || rentForm.date;
-      const data = await fetchInventory(startDate, endDate, editRequestId);
+      const data = await fetchInventory(
+        startDate,
+        endDate,
+        editRequestId,
+        rentForm.timeStart,
+        rentForm.timeEnd,
+      );
       if (requestId !== inventoryRequestId.current) return;
       const grouped = {};
       (Array.isArray(data?.items) ? data.items : []).forEach((item) => {
@@ -316,7 +322,7 @@ export default function MakeRequest() {
     } finally {
       if (requestId === inventoryRequestId.current) setInventoryLoading(false);
     }
-  }, [editRequestId, rentForm.date, rentForm.endDate]);
+  }, [editRequestId, rentForm.date, rentForm.endDate, rentForm.timeStart, rentForm.timeEnd]);
 
   useEffect(() => {
     loadInventory();
@@ -362,7 +368,7 @@ export default function MakeRequest() {
     let active = true;
     setBookingPackagesLoading(true);
     setBookingPackagesError('');
-    fetchPackages(bookForm.date, bookForm.endDate || bookForm.date)
+    fetchPackages(bookForm.date, bookForm.endDate || bookForm.date, bookForm.timeStart, bookForm.timeEnd)
       .then((data) => {
         if (active) {
           const packages = Array.isArray(data?.packages) ? data.packages : [];
@@ -379,7 +385,7 @@ export default function MakeRequest() {
       });
 
     return () => { active = false; };
-  }, [bookForm.date, bookForm.endDate]);
+  }, [bookForm.date, bookForm.endDate, bookForm.timeStart, bookForm.timeEnd]);
 
   // All flat inventory items (for lookup)
   const allItems = useMemo(() =>
@@ -433,15 +439,29 @@ export default function MakeRequest() {
   );
 
   useEffect(() => {
-    if (!packageRecommendation) return;
-    if (packageRecommendation.exceedsCapacity) {
-      setPackageManuallySelected(false);
-      setBookForm((previous) => previous.packageSuggestion
-        ? { ...previous, packageSuggestion: '' }
-        : previous);
+    const selectedPackage = bookingPackages.find((pkg) => pkg.name === bookForm.packageSuggestion);
+    if (!packageRecommendation) {
+      const hasValidPax = /^\d+$/.test(String(bookForm.pax));
+      const noCapacityMatch = !bookingPackagesLoading
+        && !bookingPackagesError
+        && bookingPackages.length > 0
+        && hasValidPax
+        && packageOptions.length === 0;
+      const selectedPackageUnavailable = !bookingPackagesLoading
+        && !bookingPackagesError
+        && Boolean(bookForm.packageSuggestion)
+        && (!selectedPackage
+          || !packageOptions.some((pkg) => pkg.id === selectedPackage.id)
+          || !getPackageAvailability(selectedPackage).available);
+      if (noCapacityMatch || selectedPackageUnavailable) {
+        setPackageManuallySelected(false);
+        setBookForm((previous) => previous.packageSuggestion
+          ? { ...previous, packageSuggestion: '' }
+          : previous);
+      }
       return;
     }
-    const selectedPackage = bookingPackages.find((pkg) => pkg.name === bookForm.packageSuggestion);
+
     const stillFits = selectedPackage
       && packageOptions.some((pkg) => pkg.id === selectedPackage.id)
       && getPackageAvailability(selectedPackage).available;
@@ -450,13 +470,20 @@ export default function MakeRequest() {
     setBookForm((previous) => previous.packageSuggestion === packageRecommendation.pkg.name
       ? previous
       : { ...previous, packageSuggestion: packageRecommendation.pkg.name });
-  }, [bookForm.packageSuggestion, bookingPackages, packageManuallySelected, packageOptions, packageRecommendation]);
+  }, [
+    bookForm.packageSuggestion,
+    bookForm.pax,
+    bookingPackages,
+    bookingPackagesError,
+    bookingPackagesLoading,
+    packageManuallySelected,
+    packageOptions,
+    packageRecommendation,
+  ]);
 
   const requestEstimate = useMemo(() => {
     const selectedPackage = bookingPackages.find((pkg) => pkg.name === bookForm.packageSuggestion)
-      || (packageRecommendation && !packageRecommendation.exceedsCapacity
-        ? packageRecommendation.pkg
-        : null);
+      || packageRecommendation?.pkg;
     if (!selectedPackage || !packageOptions.some((pkg) => pkg.id === selectedPackage.id)) return null;
 
     const city = venueLocation.book.city;
@@ -908,20 +935,25 @@ export default function MakeRequest() {
                 </option>
               ))}
             </select>
-            {bookForm.pax && packageOptions.length === 0 && (
+            {bookForm.pax && /^\d+$/.test(String(bookForm.pax)) && packageOptions.length === 0
+              && !bookingPackagesLoading && !bookingPackagesError && bookingPackages.length > 0 && (
               <div className="field-help">
-                No package with a listed capacity can accommodate {bookForm.pax} guests. Contact RRC for a custom setup.
+                No listed package matches {bookForm.pax} guests. Double-check your guest count. If it is correct, contact RRC through chat so an admin can recommend a package or combined setup.
               </div>
             )}
           </div>
           {(() => {
             const selectedPackage = bookingPackages.find((pkg) => pkg.name === formValues.packageSuggestion);
-            const packageToShow = selectedPackage || packageRecommendation?.pkg;
+            const packageToShow = selectedPackage
+              && packageOptions.some((pkg) => pkg.id === selectedPackage.id)
+              ? selectedPackage
+              : packageRecommendation?.pkg;
             if (!packageToShow) {
+              if (bookForm.pax && packageOptions.length === 0) return null;
               return (
                 <div className="package-suggestion-hint">
                   {formValues.pax
-                    ? 'Package recommendations are unavailable for the current package list.'
+                    ? 'No package is currently available for the selected event time. Please contact RRC through chat for assistance.'
                     : 'Enter the number of guests to see the best-fit package.'}
                 </div>
               );
@@ -972,14 +1004,9 @@ export default function MakeRequest() {
                     )}
                   </div>
                 </div>
-                {packageRecommendation?.exceedsCapacity && isRecommended && (
-                  <p className="package-capacity-warning">
-                    This package lists a capacity of up to {packageRecommendation.capacity} guests. Your event exceeds that; please contact RRC to confirm a suitable setup.
-                  </p>
-                )}
                 {!isRecommended && packageRecommendation && (
                   <p className="package-recommendation-note">
-                    Best fit for {formValues.pax} guests: {packageRecommendation.pkg.name} (up to {packageRecommendation.capacity} guests).
+                    Best fit for {formValues.pax} guests: {packageRecommendation.pkg.name} ({getPackagePaxLabel(packageRecommendation.pkg.note)}).
                     <button
                       type="button"
                       onClick={() => setForm((previous) => ({ ...previous, packageSuggestion: '' }))}

@@ -34,23 +34,28 @@ export function parseEquipmentList(equipmentJsonOrArray) {
       return {
         itemCode: code ? String(code) : null,
         qty: isNaN(qty) || qty < 1 ? 1 : qty,
-        name: item.name || code || 'Item',
+        name: String(item.name || code || 'Item').trim(),
       };
     })
-    .filter((item) => item !== null && item.itemCode !== null);
+    .filter((item) => item !== null && (item.itemCode || item.name));
 }
 
 export function attachInventoryAvailability(packages, inventoryRows) {
   const byCode = new Map(inventoryRows.map((row) => [String(row.item_code), row]));
-  const byName = new Map(inventoryRows.map((row) => [String(row.name).trim().toLowerCase(), row]));
+  const byName = new Map();
+  inventoryRows.forEach((row) => {
+    const name = String(row.name).trim().toLowerCase();
+    byName.set(name, [...(byName.get(name) || []), row]);
+  });
 
   return packages.map((pkg) => ({
     ...pkg,
     groups: (pkg.groups || []).map((group) => ({
       ...group,
       items: (group.items || []).map((item) => {
+        const nameMatches = byName.get(String(item.name || '').trim().toLowerCase()) || [];
         const inventory = (item.inventoryId && byCode.get(String(item.inventoryId)))
-          || byName.get(String(item.name || '').trim().toLowerCase());
+          || (nameMatches.length === 1 ? nameMatches[0] : null);
         return inventory
           ? {
             ...item,
@@ -89,38 +94,52 @@ export async function validatePackageInventory(packageName, range) {
   const [inventoryRows, activeRequests] = await Promise.all([
     query('SELECT item_code, name, stock FROM inventory_items'),
     range
-      ? query(`SELECT status, event_json, equipment_json FROM requests
+      ? query(`SELECT status, event_json, equipment_json, inventory_released_at FROM requests
         WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
       : Promise.resolve([]),
   ]);
   const availabilityRows = calculateInventoryAvailability(inventoryRows, activeRequests, range);
   const byCode = new Map(availabilityRows.map((row) => [String(row.item_code), row]));
-  const byName = new Map(availabilityRows.map((row) => [String(row.name).trim().toLowerCase(), row]));
+  const byName = new Map();
+  availabilityRows.forEach((row) => {
+    const name = String(row.name).trim().toLowerCase();
+    byName.set(name, [...(byName.get(name) || []), row]);
+  });
 
-  const requiredByItem = new Map();
+  const invalidQuantities = [];
+  const missingItems = [];
+  const requiredItems = [];
   for (const item of items) {
     const quantity = String(item.qty ?? '').trim().match(/^(\d+)(?:\s|$)/);
     const required = quantity ? Number(quantity[1]) : NaN;
     if (!Number.isInteger(required) || required < 1) {
-      throw new Error(`The required quantity for "${item.name || 'package equipment'}" is invalid.`);
+      invalidQuantities.push(`"${item.name || 'package equipment'}" has an invalid required quantity`);
+      continue;
     }
+    const nameMatches = byName.get(String(item.name || '').trim().toLowerCase()) || [];
     const inventory = (item.inventoryId && byCode.get(String(item.inventoryId)))
-      || byName.get(String(item.name || '').trim().toLowerCase());
+      || (nameMatches.length === 1 ? nameMatches[0] : null);
     if (!inventory) {
-      throw new Error(`"${item.name || 'Package equipment'}" is not linked to inventory.`);
+      missingItems.push(nameMatches.length > 1
+        ? `"${item.name || 'Package equipment'}" matches multiple inventory items and requires an item code`
+        : `"${item.name || 'Package equipment'}" is not linked to inventory`);
+      continue;
     }
-    const inventoryCode = String(inventory.item_code);
-    const existing = requiredByItem.get(inventoryCode) || { name: inventory.name, required: 0 };
-    existing.required += required;
-    requiredByItem.set(inventoryCode, existing);
+    requiredItems.push({ itemCode: inventory.item_code, name: item.name, qty: required });
   }
 
-  for (const [inventoryCode, item] of requiredByItem) {
-    const inventory = byCode.get(inventoryCode);
-    const available = Number(inventory.availableForDate ?? inventory.stock) || 0;
-    if (available < item.required) {
-      throw new Error(`Insufficient stock for package equipment "${item.name}". Required: ${item.required}, Available: ${available}.`);
-    }
+  const stockIssues = getEquipmentStockIssues(requiredItems, availabilityRows);
+  const issueMessages = [
+    ...invalidQuantities,
+    ...missingItems,
+    ...stockIssues.map((issue) => (
+      issue.notFound
+        ? `"${issue.name}" (${issue.itemCode}) is not linked to inventory`
+        : `"${issue.name}" requires ${issue.required}, only ${issue.available} available`
+    )),
+  ];
+  if (issueMessages.length > 0) {
+    throw new Error(`Insufficient stock or invalid package inventory: ${issueMessages.join('; ')}.`);
   }
 }
 
@@ -138,7 +157,7 @@ export async function validateEquipmentStock(equipmentItems, range, excludeReque
   const [inventoryRows, activeRequests] = await Promise.all([
     query('SELECT item_code, name, stock FROM inventory_items'),
     range
-      ? query(`SELECT request_code, status, event_json, equipment_json FROM requests
+      ? query(`SELECT request_code, status, event_json, equipment_json, inventory_released_at FROM requests
         WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`)
       : Promise.resolve([]),
   ]);
@@ -157,11 +176,27 @@ export async function reserveEquipmentStock(equipmentItems, range, excludeReques
   if (equipmentItems.length === 0) return;
 
   await transaction(async (connection) => {
+    await connection.execute(
+      'SELECT id, item_code, name, stock FROM inventory_items ORDER BY id ASC FOR UPDATE',
+    );
+    const [completedRequests] = await connection.execute(
+      `SELECT request_code, status, equipment_json FROM requests
+       WHERE LOWER(status) = 'completed' AND inventory_released_at IS NULL
+       ORDER BY request_code ASC FOR UPDATE`,
+    );
+    for (const request of completedRequests) {
+      await releaseEquipmentStock(parseEquipmentList(request.equipment_json), connection);
+      await connection.execute(
+        'UPDATE requests SET inventory_released_at = CURRENT_TIMESTAMP WHERE request_code = ? AND inventory_released_at IS NULL',
+        [request.request_code],
+      );
+    }
+
     const [inventoryRows] = await connection.execute(
       'SELECT id, item_code, name, stock FROM inventory_items ORDER BY id ASC FOR UPDATE',
     );
     const [activeRequests] = await connection.execute(
-      `SELECT request_code, status, event_json, equipment_json FROM requests
+      `SELECT request_code, status, event_json, equipment_json, inventory_released_at FROM requests
        WHERE LOWER(status) IN ('pending', 'approved', 'awaitingpayment', 'upcoming', 'confirmed', 'paid', 'completed')`,
     );
     const requestsForAvailability = excludeRequestCode
@@ -176,6 +211,7 @@ export async function reserveEquipmentStock(equipmentItems, range, excludeReques
       const inventory = availabilityRows.find((row) => (
         String(row.item_code) === String(item.itemCode)
         || String(row.id) === String(item.itemCode)
+        || String(row.name || '').trim().toLowerCase() === String(item.name || '').trim().toLowerCase()
       ));
       const itemCode = String(inventory.item_code || inventory.id);
       requiredByItem.set(itemCode, (requiredByItem.get(itemCode) || 0) + item.qty);
@@ -193,12 +229,60 @@ export async function reserveEquipmentStock(equipmentItems, range, excludeReques
 /**
  * Increments stock in inventory_items for each item (releasing reserved inventory).
  */
-export async function releaseEquipmentStock(equipmentItems) {
+export async function releaseEquipmentStock(equipmentItems, connection = null) {
   for (const item of equipmentItems) {
-    const lookup = inventoryLookup(item.itemCode);
-    await execute(
+    let lookup;
+    if (item.itemCode) {
+      lookup = inventoryLookup(item.itemCode);
+    } else {
+      const findByName = connection
+        ? connection.execute.bind(connection)
+        : query;
+      const [rows] = await findByName(
+        'SELECT item_code FROM inventory_items WHERE LOWER(name) = LOWER(?) LIMIT 2',
+        [item.name],
+      );
+      if (rows.length !== 1) {
+        throw new Error(rows.length
+          ? `Equipment "${item.name}" matches multiple inventory items and cannot be released safely.`
+          : `Equipment "${item.name}" was not found in inventory and cannot be released.`);
+      }
+      lookup = { condition: 'item_code = ?', value: rows[0].item_code };
+    }
+    const run = connection
+      ? connection.execute.bind(connection)
+      : execute;
+    await run(
       `UPDATE inventory_items SET stock = stock + ? WHERE ${lookup.condition}`,
       [item.qty, lookup.value],
     );
+  }
+}
+
+export async function completeEventAndReleaseInventory(request) {
+  return transaction(async (connection) => {
+    await connection.execute(
+      'SELECT id FROM inventory_items ORDER BY id ASC FOR UPDATE',
+    );
+    const [result] = await connection.execute(
+      `UPDATE requests
+       SET status = 'completed', status_updated_at = CURRENT_TIMESTAMP, inventory_released_at = CURRENT_TIMESTAMP
+       WHERE request_code = ? AND status = ? AND inventory_released_at IS NULL`,
+      [request.request_code, request.status],
+    );
+    if (!result.affectedRows) return false;
+    await releaseEquipmentStock(parseEquipmentList(request.equipment_json), connection);
+    return true;
+  });
+}
+
+export async function releaseCompletedInventoryReservations() {
+  const requests = await query(
+    `SELECT request_code, status, equipment_json FROM requests
+     WHERE LOWER(status) = 'completed' AND inventory_released_at IS NULL
+     ORDER BY request_code ASC`,
+  );
+  for (const request of requests) {
+    await completeEventAndReleaseInventory(request);
   }
 }
