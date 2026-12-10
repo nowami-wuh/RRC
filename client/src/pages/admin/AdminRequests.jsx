@@ -416,6 +416,7 @@ export default function AdminRequests() {
   const [pkgDropdownOpen, setPkgDropdownOpen] = useState(false);
   const [packagesRefreshing, setPackagesRefreshing] = useState(false);
   const [currentEquipment, setCurrentEquipment] = useState({});
+  const [approvalError, setApprovalError] = useState('');
   const [toast, setToast] = useState({ show: false, message: '', isError: false });
   const [showAddEquipModal, setShowAddEquipModal] = useState(false);
   const [newEquipSelection, setNewEquipSelection] = useState('');
@@ -629,6 +630,7 @@ export default function AdminRequests() {
   const openDetail = (id) => {
     const result = findBooking(id);
     if (!result) return;
+    setApprovalError('');
     const booking = result.booking;
     const isRent = booking.requestType === 'rent';
     const hasSavedEquipment = booking.equipment && Object.keys(booking.equipment).length > 0;
@@ -687,6 +689,9 @@ export default function AdminRequests() {
           : {}),
       };
     } catch (error) {
+      if (newStatus === 'approved') {
+        setApprovalError(error.message || `Unable to approve booking ${id}.`);
+      }
       showToastMessage(error.message || `Unable to update booking ${id}.`, true);
       return;
     }
@@ -935,6 +940,7 @@ export default function AdminRequests() {
   };
 
   const approveBooking = () => {
+    setApprovalError('');
     if (!selectedBooking) return;
     const hasEquipment = Object.keys(currentEquipment).length > 0;
 
@@ -1408,6 +1414,9 @@ export default function AdminRequests() {
                       <button className="bc-view-link" onClick={() => openDetail(booking.id)}>
                         View Details
                       </button>
+                    </div>
+                    <div className="bc-customer-name">
+                      <strong>Customer:</strong> {booking.client?.username || 'Customer'}
                     </div>
                     {booking.additionalRequirements && (
                       <div className="requirements-preview">
@@ -1893,6 +1902,12 @@ export default function AdminRequests() {
                     <span className="billing-val">{peso(billingBreakdown.total)}</span>
                   </div>
                 </div>
+                {approvalError && selectedBooking.status === 'pending' && (
+                  <div className="approval-inventory-error" role="alert">
+                    <strong>Approval blocked by inventory availability.</strong>
+                    <span>{approvalError}</span>
+                  </div>
+                )}
                 <div className="billing-actions">
                   {selectedBooking.status === 'pending' && (
                     <button className={`btn-promo ${selectedBooking.booking.promoApplied ? 'applied' : ''}`} onClick={togglePromo}>

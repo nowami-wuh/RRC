@@ -4378,6 +4378,16 @@ body {
     touch-action: manipulation;
     user-select: none;
 }
+.requests-admin-page .bc-customer-name {
+    margin: -4px 0 10px;
+    color: #555f70;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+.requests-admin-page .bc-customer-name strong {
+    color: var(--text-dark);
+    font-family: 'Garet Heavy', sans-serif;
+}
 .requests-admin-page .requirements-preview {
     display: grid;
     gap: 4px;
@@ -4976,6 +4986,20 @@ body {
 .requests-admin-page .billing-divider { border: none; border-top: 1.5px solid #ddd; margin: 4px 0; }
 .requests-admin-page .total-row { font-size: 16px; }
 .requests-admin-page .total-row .billing-val { color: var(--dark-blue); font-size: 17px; }
+.requests-admin-page .approval-inventory-error {
+    display: grid;
+    gap: 5px;
+    margin: 12px 0;
+    padding: 12px 14px;
+    border: 1px solid #e8a4a4;
+    border-radius: 8px;
+    background: #fff4f4;
+    color: #842929;
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.requests-admin-page .approval-inventory-error strong { font-weight: 700; }
 .requests-admin-page .billing-actions {
     display: flex;
     align-items: center;

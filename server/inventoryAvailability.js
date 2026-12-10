@@ -91,3 +91,48 @@ export function calculateInventoryAvailability(inventoryRows, activeRequests, ra
     };
   });
 }
+
+export function getEquipmentStockIssues(equipmentItems, availabilityRows) {
+  const inventoryByCode = new Map();
+  availabilityRows.forEach((row) => {
+    if (row.item_code !== undefined) inventoryByCode.set(String(row.item_code), row);
+    if (row.id !== undefined) inventoryByCode.set(String(row.id), row);
+  });
+
+  const requiredByCode = new Map();
+  const missingByCode = new Map();
+  equipmentItems.forEach((item) => {
+    const code = String(item.itemCode || '');
+    const inventory = inventoryByCode.get(code);
+    if (!inventory) {
+      const key = `${code}:${item.name}`;
+      if (!missingByCode.has(key)) {
+        missingByCode.set(key, { name: item.name, itemCode: code, notFound: true });
+      }
+      return;
+    }
+
+    const inventoryCode = String(inventory.item_code || inventory.id);
+    const existing = requiredByCode.get(inventoryCode) || {
+      name: inventory.name || item.name,
+      required: 0,
+      available: Number(inventory.availableForDate ?? inventory.stock) || 0,
+    };
+    existing.required += item.qty;
+    requiredByCode.set(inventoryCode, existing);
+  });
+
+  const shortages = [...requiredByCode.values()]
+    .filter((item) => item.available < item.required);
+  return [...missingByCode.values(), ...shortages];
+}
+
+export function formatEquipmentStockIssues(issues) {
+  if (issues.length === 0) return '';
+  const details = issues.map((issue) => (
+    issue.notFound
+      ? `"${issue.name}" (${issue.itemCode}) is not in inventory`
+      : `"${issue.name}" requires ${issue.required}, only ${issue.available} available`
+  ));
+  return `Insufficient stock or inventory mapping: ${details.join('; ')}.`;
+}

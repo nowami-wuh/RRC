@@ -24,6 +24,13 @@ const getVariationName = (name) => {
   return match ? match[1].trim() : name;
 };
 
+const getExistingVariations = (items) => [...new Set(
+  items
+    .filter((item) => !item.id?.startsWith('_pending_'))
+    .map((item) => getVariationName(item.name))
+    .filter(Boolean),
+)];
+
 const parseUnits = (notesStr) => {
   try {
     return notesStr ? JSON.parse(notesStr) : [];
@@ -141,7 +148,8 @@ export default function AdminInventory() {
     show: false,
     subCategory: '',
     items: [],           // existing items in this subCategory
-    variation: '',       // typed variation / model name
+    variation: '',
+    creatingVariation: false,
     unitId: '',          // typed unit ID
     condition: 'Operational',
     error: '',
@@ -281,6 +289,8 @@ export default function AdminInventory() {
   // ════════════════════════════════════════════
   const openAddUnitModal = (subCat, items) => {
     const allUnits = items.flatMap((i) => parseUnits(i.notes));
+    const existingVariations = getExistingVariations(items);
+    const creatingVariation = existingVariations.length === 0;
     const prefix = subCat.split(' ').map((w) => w[0]).join('').toUpperCase().slice(0, 2) || 'EQ';
     let n = allUnits.length + 1;
     let suggested = `${prefix}${n}`;
@@ -292,12 +302,13 @@ export default function AdminInventory() {
       show: true,
       subCategory: subCat,
       items,
-      variation: '',
+      variation: existingVariations.length === 1 ? existingVariations[0] : '',
+      creatingVariation,
       unitId: suggested,
       condition: 'Operational',
       error: '',
     });
-    setTimeout(() => addUnitVarRef.current?.focus(), 60);
+    if (creatingVariation) setTimeout(() => addUnitVarRef.current?.focus(), 60);
   };
 
   const closeAddUnitModal = () =>
@@ -633,14 +644,34 @@ export default function AdminInventory() {
           </div>
           <div className="inv-modal-body">
             <label className="inv-m-label">Variation / Model</label>
-            <input
-              ref={addUnitVarRef}
-              type="text"
+            <select
               className={`inv-m-input${addUnitModal.error && !addUnitModal.variation.trim() ? ' error' : ''}`}
-              placeholder="e.g. Kevler VRX-932A Line Array Speaker"
-              value={addUnitModal.variation}
-              onChange={(e) => setAddUnitModal((p) => ({ ...p, variation: e.target.value, error: '' }))}
-            />
+              value={addUnitModal.creatingVariation ? '__new__' : addUnitModal.variation}
+              onChange={(e) => {
+                if (e.target.value === '__new__') {
+                  setAddUnitModal((p) => ({ ...p, variation: '', creatingVariation: true, error: '' }));
+                } else {
+                  setAddUnitModal((p) => ({ ...p, variation: e.target.value, creatingVariation: false, error: '' }));
+                }
+              }}
+            >
+              <option value="">Select an existing model</option>
+              {getExistingVariations(addUnitModal.items).map((variation) => (
+                <option key={variation} value={variation}>{variation}</option>
+              ))}
+              <option value="__new__">Add a new model...</option>
+            </select>
+            {addUnitModal.creatingVariation && (
+              <input
+                ref={addUnitVarRef}
+                type="text"
+                className={`inv-m-input${addUnitModal.error && !addUnitModal.variation.trim() ? ' error' : ''}`}
+                style={{ marginTop: '8px' }}
+                placeholder="Enter new variation / model"
+                value={addUnitModal.variation}
+                onChange={(e) => setAddUnitModal((p) => ({ ...p, variation: e.target.value, error: '' }))}
+              />
+            )}
 
             <label className="inv-m-label" style={{ marginTop: '14px' }}>Unit ID</label>
             <input

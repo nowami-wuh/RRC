@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   calculateInventoryAvailability,
+  formatEquipmentStockIssues,
+  getEquipmentStockIssues,
   normalizeAvailabilityRange,
 } from './inventoryAvailability.js';
 
@@ -62,4 +64,34 @@ test('accounts for package equipment grouped by category and ignores inactive re
 test('rejects invalid date ranges', () => {
   assert.equal(normalizeAvailabilityRange('2026-07-15', '2026-07-10'), undefined);
   assert.equal(normalizeAvailabilityRange('not-a-date'), undefined);
+});
+
+test('reports every insufficient equipment item together and aggregates duplicate requirements', () => {
+  const issues = getEquipmentStockIssues([
+    { itemCode: 'INV-MIXER', name: 'Mixer', qty: 1 },
+    { itemCode: 'INV-MIXER', name: 'Mixer', qty: 1 },
+    { itemCode: 'INV-LIGHT', name: 'Lights', qty: 8 },
+  ], [
+    { item_code: 'INV-MIXER', name: 'Mixer', stock: 1, availableForDate: 1 },
+    { item_code: 'INV-LIGHT', name: 'Lights', stock: 2, availableForDate: 2 },
+  ]);
+
+  assert.deepEqual(issues, [
+    { name: 'Mixer', required: 2, available: 1 },
+    { name: 'Lights', required: 8, available: 2 },
+  ]);
+  assert.equal(
+    formatEquipmentStockIssues(issues),
+    'Insufficient stock or inventory mapping: "Mixer" requires 2, only 1 available; "Lights" requires 8, only 2 available.',
+  );
+});
+
+test('includes missing inventory mappings when reporting equipment issues', () => {
+  const issues = getEquipmentStockIssues([
+    { itemCode: 'INV-MISSING', name: 'Unavailable item', qty: 1 },
+  ], []);
+
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].notFound, true);
+  assert.match(formatEquipmentStockIssues(issues), /Unavailable item.*not in inventory/);
 });
