@@ -208,8 +208,10 @@ export function fetchInventory(
   if (startDate) params.set('startDate', startDate);
   if (endDate) params.set('endDate', endDate);
   if (excludeRequestCode) params.set('excludeRequestCode', excludeRequestCode);
-  if (startTime) params.set('startTime', startTime);
-  if (endTime) params.set('endTime', endTime);
+  if (startTime && endTime) {
+    params.set('startTime', startTime);
+    params.set('endTime', endTime);
+  }
   const query = params.toString();
   return request(`/requests/inventory${query ? `?${query}` : ''}`, {
     cacheTtlMs: 15000,
@@ -264,8 +266,10 @@ export function fetchPackages(startDate, endDate = startDate, startTime = '', en
   const params = new URLSearchParams();
   if (startDate) params.set('startDate', startDate);
   if (endDate) params.set('endDate', endDate);
-  if (startTime) params.set('startTime', startTime);
-  if (endTime) params.set('endTime', endTime);
+  if (startTime && endTime) {
+    params.set('startTime', startTime);
+    params.set('endTime', endTime);
+  }
   const query = params.toString();
   return request(`/packages${query ? `?${query}` : ''}`, {
     cache: 'no-store',
@@ -430,7 +434,9 @@ export function fetchAdminInquiries() {
 }
 
 export function fetchAdminInquiryProfiles(customerIds) {
-  const ids = [...new Set(customerIds)];
+  const ids = [...new Set(customerIds
+    .filter((id) => typeof id === 'string' && id.trim() && id.length <= 40)
+    .map((id) => id.trim()))];
   const batches = [];
   for (let index = 0; index < ids.length; index += 500) {
     batches.push(ids.slice(index, index + 500));

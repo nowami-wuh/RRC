@@ -5071,6 +5071,81 @@ body {
     font-family: 'Garet', sans-serif;
     font-size: 13px;
 }
+.requests-admin-page .post-event-charges {
+    padding: 12px 4px 4px;
+    border-top: 1px solid #edf0f6;
+}
+.requests-admin-page .post-event-charges-header,
+.requests-admin-page .post-event-charge-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 120px 34px;
+    align-items: center;
+    gap: 10px;
+}
+.requests-admin-page .post-event-charges-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    margin-bottom: 8px;
+}
+.requests-admin-page .post-event-charges-header > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.requests-admin-page .post-event-charge-row {
+    margin-top: 8px;
+}
+.requests-admin-page .post-event-description,
+.requests-admin-page .post-event-description-readonly {
+    width: 100%;
+    min-width: 0;
+}
+.requests-admin-page .post-event-description {
+    padding: 8px 10px;
+    border: 1px solid #c8d3e6;
+    border-radius: 6px;
+    font: 400 13px 'Garet', sans-serif;
+    color: var(--text-dark);
+}
+.requests-admin-page .post-event-description-readonly {
+    color: var(--text-dark);
+    font-size: 13px;
+}
+.requests-admin-page .post-event-amount {
+    width: 120px;
+}
+.requests-admin-page .post-event-charges-empty {
+    padding: 8px 0;
+    color: var(--text-gray);
+    font-size: 12px;
+}
+.requests-admin-page .btn-add-post-charge,
+.requests-admin-page .post-event-remove {
+    border: 1px solid #c8d3e6;
+    background: #eef3fb;
+    color: var(--dark-blue);
+    cursor: pointer;
+}
+.requests-admin-page .btn-add-post-charge {
+    padding: 7px 10px;
+    border-radius: 6px;
+    font: 700 12px 'Garet Heavy', sans-serif;
+}
+.requests-admin-page .post-event-remove {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    font-size: 18px;
+    line-height: 1;
+}
+@media (max-width: 640px) {
+    .requests-admin-page .post-event-charges-header,
+    .requests-admin-page .post-event-charge-row {
+        grid-template-columns: minmax(0, 1fr) 112px 34px;
+    }
+    .requests-admin-page .post-event-charges-header {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+}
 .requests-admin-page .btn-save-bill {
     display: block;
     margin: 10px 0 4px auto;

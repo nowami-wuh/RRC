@@ -200,7 +200,7 @@ export default function MakeRequest() {
   const [bookingPackagesLoading, setBookingPackagesLoading] = useState(true);
   const [bookingPackagesError, setBookingPackagesError] = useState('');
   const [bookingCountsByDate, setBookingCountsByDate] = useState({});
-  const [dailyBookingLimit, setDailyBookingLimit] = useState(2);
+  const [dailyBookingLimit, setDailyBookingLimit] = useState(3);
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [availabilityError, setAvailabilityError] = useState('');
 
@@ -334,7 +334,7 @@ export default function MakeRequest() {
       .then((data) => {
         if (!active) return;
         setBookingCountsByDate(data.bookingCountsByDate || {});
-        setDailyBookingLimit(Number(data.dailyBookingLimit) || 2);
+        setDailyBookingLimit(Number(data.dailyBookingLimit) || 3);
       })
       .catch((err) => {
         if (active) setAvailabilityError(err.message || 'Unable to load booking availability.');
@@ -894,7 +894,7 @@ export default function MakeRequest() {
           </select>
         </div>
       </div>
-      <div className="field-row">
+      <div className="field-row address-field-row">
         <label className="field-label" htmlFor={`${formKey}-address`}>Nearby landmark / directions (optional)</label>
         <input
           id={`${formKey}-address`}

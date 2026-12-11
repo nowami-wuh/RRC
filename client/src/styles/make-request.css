@@ -372,6 +372,25 @@
   background-color: #f0f5ff;
 }
 
+.address-field-row {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+}
+
+.address-field-row .field-label {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.address-field-row .field-input,
+.address-field-row .field-help {
+  grid-column: 2;
+}
+
+.address-field-row .field-help {
+  padding-top: 0;
+}
+
 .venue-field-row {
   align-items: stretch;
 }
@@ -1230,6 +1249,10 @@
     padding: 10px 12px;
   }
 
+  .address-field-row {
+    grid-template-columns: 130px minmax(0, 1fr);
+  }
+
   .field-input {
     font-size: 13px;
     padding: 10px 12px;
@@ -1271,6 +1294,17 @@
 
   .field-row {
     flex-direction: column;
+  }
+
+  .address-field-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .address-field-row .field-label,
+  .address-field-row .field-input,
+  .address-field-row .field-help {
+    grid-column: 1;
+    grid-row: auto;
   }
 
   .field-label {

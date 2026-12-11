@@ -84,10 +84,9 @@
     padding: 6px 0 14px;
     cursor: pointer;
     transition: color 0.2s;
+    min-width: 0;
+    text-align: center;
 }
-.top-tab:nth-child(1) { text-align: left; }
-.top-tab:nth-child(2) { text-align: center; }
-.top-tab:nth-child(3) { text-align: right; }
 .top-tab:hover { color: var(--text-dark); }
 .top-tab.active { color: var(--text-dark); }
 
@@ -412,7 +411,11 @@
     .public-rates-brand img { width: 34px; height: 34px; }
     .public-rates-login { padding: 9px 11px; font-size: 11px; }
     .top-tabs { padding: 12px 10px 0; }
-    .top-tab { font-size: 13px; }
+    .top-tab {
+        font-size: clamp(10px, 3vw, 13px);
+        letter-spacing: 0.2px;
+        padding: 6px 2px 12px;
+    }
     .top-tab-track { margin: 0 10px; }
     .tab-body { padding: 12px 10px; }
     .inventory-availability-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px 12px; }

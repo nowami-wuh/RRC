@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { fetchRequests, cancelRequest, fetchAboutInfo, submitDownpaymentReceipt } from '../api/api';
@@ -224,7 +224,7 @@ function PackageSection({ pkg, equipment }) {
           <tbody>
             {groups.length > 0 ? (
               groups.map((group, gi) => (
-                <>
+                <Fragment key={`g-${gi}`}>
                   <tr key={`g-${gi}`} className="package-group-row">
                     <td colSpan={3}>{group.category}</td>
                   </tr>
@@ -235,7 +235,7 @@ function PackageSection({ pkg, equipment }) {
                       <td>{item.unit}</td>
                     </tr>
                   ))}
-                </>
+                </Fragment>
               ))
             ) : (
               <tr>
@@ -298,6 +298,16 @@ function BillingSection({ billing, pkg, status, payment, onSendReceipt }) {
   const mobilization = Number(b.mobilization) || 0;
   const deliveryFee  = Number(b.deliveryFee) || 0;
   const additionalCharges = Math.max(0, Number(b.additionalCharges) || 0);
+  const postEventCharges = Array.isArray(b.postEventCharges)
+    ? b.postEventCharges
+      .map((row) => ({
+        description: String(row?.description || '').trim(),
+        amount: Math.max(0, Number(row?.amount) || 0),
+      }))
+      .filter((row) => row.description || row.amount > 0)
+    : additionalCharges > 0
+      ? [{ description: 'Other agreed fees', amount: additionalCharges }]
+      : [];
   const extensionHrs = Number(b.durationExtensionHours ?? b.extensionHours) || 0;
   const extensionAmt = Number(b.durationExtensionFee ?? b.extensionFee) || extensionHrs * (Number(b.extensionRate) || 2500);
   const extensionRate = Number(b.extensionRate) || (extensionHrs > 0 ? extensionAmt / extensionHrs : 2500);
@@ -370,13 +380,13 @@ function BillingSection({ billing, pkg, status, payment, onSendReceipt }) {
             <span className="billing-value">{formatCurrency(deliveryFee)}</span>
           </div>
         )}
-        {additionalCharges > 0 && (
-          <div className="billing-row billing-row-details">
-            <span className="billing-label">Additional Charges</span>
-            <span className="billing-detail">Other agreed fees</span>
-            <span className="billing-value">{formatCurrency(additionalCharges)}</span>
+        {postEventCharges.map((row, index) => (
+          <div className="billing-row billing-row-details" key={`${row.description}-${index}`}>
+            <span className="billing-label">Post-event Charge</span>
+            <span className="billing-detail">{row.description || 'Additional charge'}</span>
+            <span className="billing-value">{formatCurrency(row.amount)}</span>
           </div>
-        )}
+        ))}
         {extensionHrs > 0 && (
           <div className="billing-row billing-row-details">
             <div className="billing-row-copy">

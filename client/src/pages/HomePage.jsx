@@ -52,7 +52,7 @@ export default function HomePage() {
   const [selectedDate, setSelectedDate] = useState(null);
   const [events, setEvents] = useState({});
   const [bookingCountsByDate, setBookingCountsByDate] = useState({});
-  const [dailyBookingLimit, setDailyBookingLimit] = useState(2);
+  const [dailyBookingLimit, setDailyBookingLimit] = useState(3);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -60,7 +60,7 @@ export default function HomePage() {
     fetchEvents()
       .then((eventsData) => {
         setBookingCountsByDate(eventsData.bookingCountsByDate || {});
-        setDailyBookingLimit(Number(eventsData.dailyBookingLimit) || 2);
+        setDailyBookingLimit(Number(eventsData.dailyBookingLimit) || 3);
         const requestMap = eventsData.calendarBookingsByCode || {};
 
         const allEvents = {};

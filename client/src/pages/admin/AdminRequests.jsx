@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { deleteAdminRequest, fetchAdminInventory, fetchAdminPackages, fetchAdminRequests, updateAdminRequest } from '../../api/api';
+import { getBookingPackageCodes, getPackageCodes, getSavedPackageAmount } from '../../utils/bookingPackages';
 import { formatDisplayDate, formatTime12Hour, timeToMinutes } from '../../utils/dateTime';
 
 const EQUIPMENT_RESERVATION_STATUSES = new Set([
@@ -845,10 +846,7 @@ export default function AdminRequests() {
       setIsPackageCombining(false);
       return;
     }
-    setCombinedPackageCodes(String(selectedBooking?.booking.package || '')
-      .split('+')
-      .map((code) => code.trim())
-      .filter(Boolean));
+    setCombinedPackageCodes(getBookingPackageCodes(selectedBooking?.booking));
     setIsPackageCombining(true);
   };
 
@@ -1033,13 +1031,13 @@ export default function AdminRequests() {
       () => {
         const booking = selectedBooking.booking;
         const suggestedPackageCode = getPackageCode(booking.packageSuggestion).toUpperCase();
-        const selectedPackageCode = String(booking.package || '').trim().toUpperCase();
+        const selectedPackageCode = getBookingPackageCodes(booking).join('+').toUpperCase();
         const packageSuggestionReason = suggestedPackageCode && suggestedPackageCode !== selectedPackageCode
           ? String(booking.packageSuggestionReason || '').trim()
           : '';
         moveBooking(selectedBooking.booking.id, 'approved', {
           package: {
-            name: `PACKAGE ${booking.package}`,
+            name: getBookingPackageCodes(booking).map((code) => `PACKAGE ${code}`).join(' + '),
             groups: packageGroups,
             packageCost: billingBreakdown.equipAmt,
           },
@@ -1126,6 +1124,7 @@ export default function AdminRequests() {
     const billing = {
       ...currentBilling,
       additionalCharges: billingBreakdown.additionalCharges,
+      postEventCharges: billingBreakdown.postEventCharges,
       total,
       remainingBalance: Math.max(0, total - downpayment),
     };
@@ -1151,6 +1150,7 @@ export default function AdminRequests() {
             ...currentBilling,
             total,
             additionalCharges: billingBreakdown.additionalCharges,
+            postEventCharges: billingBreakdown.postEventCharges,
             totalPaid: total,
             remainingBalance: 0,
             paymentStatus: 'paid',
@@ -1197,13 +1197,14 @@ export default function AdminRequests() {
   };
 
   const calcEquipmentAmount = () => {
-    if (selectedBooking?.booking.requestType === 'rent') {
-      return getRentEquipmentAmount(selectedBooking.booking);
-    }
-    const packageCodes = String(selectedBooking?.booking.package || '')
-      .split('+')
-      .map((code) => code.trim())
-      .filter(Boolean);
+    const booking = selectedBooking?.booking;
+    if (!booking) return 0;
+    if (booking.requestType === 'rent') return getRentEquipmentAmount(booking);
+
+    const savedAmount = getSavedPackageAmount(booking);
+    if (savedAmount !== null) return savedAmount;
+
+    const packageCodes = getBookingPackageCodes(booking);
     return packageCodes.reduce((total, packageCode) => {
       const configuredPackage = pricingPackages.find((pkg) =>
         String(pkg.name || '').trim().toUpperCase() === `PACKAGE ${packageCode.toUpperCase()}`,
@@ -1213,7 +1214,7 @@ export default function AdminRequests() {
   };
 
   const getPackageEquipment = (pkg) => {
-    const packageCodes = String(pkg || '').split('+').map((code) => code.trim()).filter(Boolean);
+    const packageCodes = getPackageCodes(pkg);
     const equipment = {};
     packageCodes.forEach((packageCode) => {
       const configuredPackage = pricingPackages.find((item) =>
@@ -1390,6 +1391,22 @@ export default function AdminRequests() {
     return Number(booking.billing?.deliveryFee ?? booking.deliveryFee) || 0;
   };
 
+  const getPostEventChargeRows = (booking) => {
+    const savedRows = booking?.billing?.postEventCharges;
+    if (Array.isArray(savedRows)) {
+      return savedRows.map((row, index) => ({
+        id: String(row?.id || `charge-${index}`),
+        description: String(row?.description || ''),
+        amount: Math.max(0, Number(row?.amount) || 0),
+      }));
+    }
+
+    const legacyAmount = Math.max(0, Number(booking?.billing?.additionalCharges) || 0);
+    return legacyAmount > 0
+      ? [{ id: 'legacy-charge', description: 'Other agreed fees', amount: legacyAmount }]
+      : [];
+  };
+
   const billingBreakdown = (() => {
     if (!selectedBooking) return {
       equipAmt: 0,
@@ -1397,6 +1414,7 @@ export default function AdminRequests() {
       deliveryFee: 0,
       addonFee: 0,
       additionalCharges: 0,
+      postEventCharges: [],
       durationBaseHours: 4,
       durationExtensionFee: 0,
       durationExtensionHours: 0,
@@ -1406,7 +1424,7 @@ export default function AdminRequests() {
     };
     const booking = selectedBooking.booking;
     let equipAmt = calcEquipmentAmount();
-    const packageCodes = String(booking.package || '').split('+').filter(Boolean);
+    const packageCodes = getBookingPackageCodes(booking);
     const configuredPackage = packageCodes.length === 1
       ? pricingPackages.find((pkg) =>
         String(pkg.name || '').trim().toUpperCase() === `PACKAGE ${packageCodes[0].trim().toUpperCase()}`,
@@ -1420,7 +1438,10 @@ export default function AdminRequests() {
     const addonFee = selectedAddonFee === null
       ? Number(booking.billing?.addonsTotal ?? booking.billing?.addonFee ?? booking.addonFee) || 0
       : selectedAddonFee;
-    const additionalCharges = Math.max(0, Number(booking.billing?.additionalCharges) || 0);
+    const postEventCharges = getPostEventChargeRows(booking);
+    const additionalCharges = postEventCharges.length > 0
+      ? postEventCharges.reduce((sum, row) => sum + row.amount, 0)
+      : Math.max(0, Number(booking.billing?.additionalCharges) || 0);
     const durationExtension = getDurationExtension(booking, pricingPackages);
     const total = equipAmt + mobFee + deliveryFee + addonFee + additionalCharges + durationExtension.fee;
     return {
@@ -1430,6 +1451,7 @@ export default function AdminRequests() {
       deliveryFee,
       addonFee,
       additionalCharges,
+      postEventCharges,
       durationBaseHours: durationExtension.baseHours,
       durationExtensionFee: durationExtension.fee,
       durationExtensionHours: durationExtension.hours,
@@ -1442,7 +1464,8 @@ export default function AdminRequests() {
   const isEditable = selectedBooking?.status === 'pending';
   const isRentBooking = selectedBooking?.booking.requestType === 'rent';
   const suggestedPackageCode = getPackageCode(selectedBooking?.booking.packageSuggestion).toUpperCase();
-  const selectedPackageCode = String(selectedBooking?.booking.package || '').trim().toUpperCase();
+  const selectedPackageCodes = getBookingPackageCodes(selectedBooking?.booking);
+  const selectedPackageCode = selectedPackageCodes.join('+').toUpperCase();
   const packageSuggestionMismatch = Boolean(
     suggestedPackageCode && selectedPackageCode && suggestedPackageCode !== selectedPackageCode,
   );
@@ -1766,7 +1789,11 @@ export default function AdminRequests() {
                   <div className="pkg-dropdown-wrap">
                     <button className={`pkg-dropdown-btn ${pkgDropdownOpen ? 'open' : ''}`} onClick={togglePackageDropdown}>
                       <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" id="pkgArrow"><path d="M8 5v14l11-7z" /></svg>
-                      <span>{selectedBooking.booking.package ? `Package ${selectedBooking.booking.package}` : 'Select Package'}</span>
+                      <span>
+                        {selectedPackageCodes.length
+                          ? selectedPackageCodes.map((code) => `Package ${code}`).join(' + ')
+                          : 'Select Package'}
+                      </span>
                     </button>
                     <div className={`pkg-dropdown-menu ${pkgDropdownOpen ? 'open' : ''}`}>
                       {packagesRefreshing ? (
@@ -1775,7 +1802,7 @@ export default function AdminRequests() {
                         <div className="pkg-option">No packages available</div>
                       ) : (
                         packageOptions.map((pkg) => (
-                          <div key={pkg.id} className={`pkg-option ${selectedBooking.booking.package === pkg.code ? 'selected' : ''}`} onClick={() => selectPackage(pkg.code)}>
+                          <div key={pkg.id} className={`pkg-option ${selectedPackageCodes.includes(pkg.code) ? 'selected' : ''}`} onClick={() => selectPackage(pkg.code)}>
                             <span className="pkg-option-name">{pkg.name}</span>
                             <span className="pkg-option-price">
                               <span>(</span>
@@ -1945,8 +1972,8 @@ export default function AdminRequests() {
                       <span className="billing-detail">
                         {isRentBooking
                           ? 'Rental equipment'
-                          : selectedBooking.booking.package
-                            ? `PACKAGE ${String(selectedBooking.booking.package).split('+').join(' + PACKAGE ')}`
+                          : selectedPackageCodes.length
+                              ? selectedPackageCodes.map((code) => `PACKAGE ${code}`).join(' + ')
                             : 'Package not selected'}
                       </span>
                     </div>
@@ -2004,20 +2031,128 @@ export default function AdminRequests() {
                     </span>
                     <span className="billing-val">{peso(billingBreakdown.addonFee)}</span>
                   </div>
-                  <div className="billing-row billing-row-details">
-                    <div className="billing-row-copy">
-                      <span className="billing-label">
-                        {['upcoming', 'completed'].includes(selectedBooking.status) ? 'Post-event Charges' : 'Additional Charges'}
-                      </span>
-                      <span className="billing-detail">
-                        {['upcoming', 'completed'].includes(selectedBooking.status)
-                          ? 'Agreed charges added after the event'
-                          : 'Other agreed fees'}
-                      </span>
+                  {['upcoming', 'completed'].includes(selectedBooking.status) ? (
+                    <div className="post-event-charges">
+                      <div className="post-event-charges-header">
+                        <div>
+                          <span className="billing-label">Post-event Charges</span>
+                          <span className="billing-detail">Add a description and amount for each charge</span>
+                        </div>
+                        {!selectedBooking.booking.billing?.fullyPaid && (
+                          <button
+                            type="button"
+                            className="btn-add-post-charge"
+                            onClick={() => {
+                              updateBooking(selectedBooking.booking.id, (booking) => {
+                                const postEventCharges = getPostEventChargeRows(booking);
+                                const nextRows = [
+                                  ...postEventCharges,
+                                  { id: `charge-${Date.now()}`, description: '', amount: 0 },
+                                ];
+                                const additionalCharges = nextRows.reduce((sum, row) => sum + row.amount, 0);
+                                return {
+                                  ...booking,
+                                  billing: {
+                                    ...(booking.billing || {}),
+                                    postEventCharges: nextRows,
+                                    additionalCharges,
+                                  },
+                                };
+                              });
+                            }}
+                          >
+                            + Add charge
+                          </button>
+                        )}
+                      </div>
+                      {billingBreakdown.postEventCharges.length === 0 ? (
+                        <div className="post-event-charges-empty">No post-event charges added.</div>
+                      ) : billingBreakdown.postEventCharges.map((row) => (
+                        <div className="post-event-charge-row" key={row.id}>
+                          {!selectedBooking.booking.billing?.fullyPaid ? (
+                            <>
+                              <input
+                                type="text"
+                                className="post-event-description"
+                                aria-label="Post-event charge description"
+                                placeholder="e.g. Additional time or add-on equipment"
+                                value={row.description}
+                                onChange={(event) => {
+                                  updateBooking(selectedBooking.booking.id, (booking) => {
+                                    const postEventCharges = getPostEventChargeRows(booking).map((item) =>
+                                      item.id === row.id ? { ...item, description: event.target.value } : item,
+                                    );
+                                    return {
+                                      ...booking,
+                                      billing: {
+                                        ...(booking.billing || {}),
+                                        postEventCharges,
+                                        additionalCharges: postEventCharges.reduce((sum, item) => sum + item.amount, 0),
+                                      },
+                                    };
+                                  });
+                                }}
+                              />
+                              <input
+                                type="number"
+                                min="0"
+                                className="billing-fee-input post-event-amount"
+                                aria-label={`Amount for ${row.description || 'post-event charge'}`}
+                                value={row.amount}
+                                onChange={(event) => {
+                                  updateBooking(selectedBooking.booking.id, (booking) => {
+                                    const postEventCharges = getPostEventChargeRows(booking).map((item) =>
+                                      item.id === row.id
+                                        ? { ...item, amount: Math.max(0, Number(event.target.value) || 0) }
+                                        : item,
+                                    );
+                                    return {
+                                      ...booking,
+                                      billing: {
+                                        ...(booking.billing || {}),
+                                        postEventCharges,
+                                        additionalCharges: postEventCharges.reduce((sum, item) => sum + item.amount, 0),
+                                      },
+                                    };
+                                  });
+                                }}
+                              />
+                              <button
+                                type="button"
+                                className="post-event-remove"
+                                aria-label={`Remove ${row.description || 'post-event charge'}`}
+                                onClick={() => {
+                                  updateBooking(selectedBooking.booking.id, (booking) => {
+                                    const postEventCharges = getPostEventChargeRows(booking).filter((item) => item.id !== row.id);
+                                    return {
+                                      ...booking,
+                                      billing: {
+                                        ...(booking.billing || {}),
+                                        postEventCharges,
+                                        additionalCharges: postEventCharges.reduce((sum, item) => sum + item.amount, 0),
+                                      },
+                                    };
+                                  });
+                                }}
+                              >
+                                ×
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="post-event-description-readonly">{row.description || 'Additional charge'}</span>
+                              <span className="billing-val">{peso(row.amount)}</span>
+                            </>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                    {selectedBooking.status === 'pending'
-                      || (['upcoming', 'completed'].includes(selectedBooking.status)
-                        && !selectedBooking.booking.billing?.fullyPaid) ? (
+                  ) : (
+                    <div className="billing-row billing-row-details">
+                      <div className="billing-row-copy">
+                        <span className="billing-label">Additional Charges</span>
+                        <span className="billing-detail">Other agreed fees</span>
+                      </div>
                       <input
                         type="number"
                         min="0"
@@ -2032,13 +2167,14 @@ export default function AdminRequests() {
                           }));
                         }}
                       />
-                    ) : (
-                      <span className="billing-val">{peso(billingBreakdown.additionalCharges)}</span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                   {['upcoming', 'completed'].includes(selectedBooking.status)
                     && !selectedBooking.booking.billing?.fullyPaid
-                    && billingBreakdown.additionalCharges !== (Number(selectedBooking.booking.billing?.additionalCharges) || 0)
+                    && (
+                      billingBreakdown.additionalCharges !== (Number(selectedBooking.booking.billing?.additionalCharges) || 0)
+                      || Array.isArray(selectedBooking.booking.billing?.postEventCharges)
+                    )
                     && (
                       <button type="button" className="btn-save-bill" onClick={savePostEventCharges}>
                         Save updated bill and notify client
@@ -2073,7 +2209,7 @@ export default function AdminRequests() {
                 )}
                 <div className="billing-actions">
                   {selectedBooking.status === 'pending'
-                    && !String(selectedBooking.booking.package || '').includes('+') && (
+                    && selectedPackageCodes.length <= 1 && (
                     <button className={`btn-promo ${selectedBooking.booking.promoApplied ? 'applied' : ''}`} onClick={togglePromo}>
                       {selectedBooking.booking.promoApplied ? 'Promo Applied ✓' : 'Apply Promo'}
                     </button>

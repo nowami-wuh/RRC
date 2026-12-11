@@ -282,7 +282,7 @@ export default function AdminInquiries() {
     const customerIds = [...new Set([
       ...messages.map((message) => message.customerPublicId).filter(Boolean),
       activeConv,
-    ])];
+    ].filter((customerId) => typeof customerId === 'string' && customerId.trim()))];
     if (customerIds.length === 0) return undefined;
 
     let active = true;
@@ -322,7 +322,7 @@ export default function AdminInquiries() {
   const presenceUserIdsKey = JSON.stringify([...new Set([
     ...messages.map((message) => message.customerPublicId).filter(Boolean),
     activeConv,
-  ])].sort());
+  ].filter((customerId) => typeof customerId === 'string' && customerId.trim()))].sort());
   useEffect(() => {
     const customerIds = JSON.parse(presenceUserIdsKey);
     if (customerIds.length === 0) return undefined;

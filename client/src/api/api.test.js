@@ -3,7 +3,10 @@ import { afterEach, test } from 'node:test';
 import {
   clearApiCache,
   createRequest,
+  fetchAdminInquiryProfiles,
   fetchEvents,
+  fetchInventory,
+  fetchPackages,
 } from './api.js';
 
 const originalFetch = globalThis.fetch;
@@ -66,4 +69,43 @@ test('request mutations invalidate cached calendar data', async () => {
   await fetchEvents();
 
   assert.equal(fetchCount, 3);
+});
+
+test('availability requests omit incomplete time ranges and preserve complete ranges', async () => {
+  mockLocalStorage();
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(String(url));
+    return mockJsonResponse();
+  };
+
+  await fetchInventory('2026-12-11', '2026-12-12', '', '09:00', '');
+  await fetchPackages('2026-12-11', '2026-12-12', '', '17:00');
+  await fetchPackages('2026-12-11', '2026-12-12', '09:00', '17:00');
+
+  const incompleteRanges = urls.slice(0, 2).map((url) => new URL(url, 'https://rrc.test').searchParams);
+  incompleteRanges.forEach((params) => {
+    assert.equal(params.has('startTime'), false);
+    assert.equal(params.has('endTime'), false);
+  });
+
+  const completeRange = new URL(urls[2], 'https://rrc.test').searchParams;
+  assert.equal(completeRange.get('startTime'), '09:00');
+  assert.equal(completeRange.get('endTime'), '17:00');
+});
+
+test('inquiry profile requests omit invalid customer IDs', async () => {
+  mockLocalStorage();
+  let requestBody;
+  globalThis.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({ profiles: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  await fetchAdminInquiryProfiles([null, '', ' customer-1 ', 'x'.repeat(41)]);
+
+  assert.deepEqual(requestBody, { customerIds: ['customer-1'] });
 });

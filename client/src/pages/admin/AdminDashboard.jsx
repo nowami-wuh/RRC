@@ -60,8 +60,8 @@ export default function AdminDashboard() {
   const [selectedDate, setSelectedDate] = useState(null);
   const [events, setEvents] = useState({});
   const [bookingCountsByDate, setBookingCountsByDate] = useState({});
-  const [dailyBookingLimit, setDailyBookingLimit] = useState(2);
-  const [bookingLimitDraft, setBookingLimitDraft] = useState('2');
+  const [dailyBookingLimit, setDailyBookingLimit] = useState(3);
+  const [bookingLimitDraft, setBookingLimitDraft] = useState('3');
   const [bookingLimitMessage, setBookingLimitMessage] = useState('');
   const [bookingLimitError, setBookingLimitError] = useState('');
   const [savingBookingLimit, setSavingBookingLimit] = useState(false);
@@ -76,7 +76,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     Promise.all([fetchEvents(), fetchAdminRequests()])
       .then(([eventsData, requestsData]) => {
-        const configuredLimit = Number(eventsData.dailyBookingLimit) || 2;
+        const configuredLimit = Number(eventsData.dailyBookingLimit) || 3;
         setDailyBookingLimit(configuredLimit);
         setBookingLimitDraft(String(configuredLimit));
         setBookingCountsByDate(eventsData.bookingCountsByDate || {});

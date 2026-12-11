@@ -1,4 +1,4 @@
-export const DEFAULT_DAILY_BOOKING_LIMIT = 2;
+export const DEFAULT_DAILY_BOOKING_LIMIT = 3;
 
 export const ACTIVE_BOOKING_STATUSES = [
   'pending',

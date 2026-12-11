@@ -536,9 +536,11 @@
   }
 
   .landing-nav {
+    width: 100%;
     gap: 10px;
     font-size: 12px;
     flex-wrap: nowrap;
+    justify-content: flex-end;
   }
 
   .landing-nav > a:nth-child(2) {
@@ -556,11 +558,15 @@
   }
 
   .landing-hero h1 {
-    font-size: clamp(36px, 11vw, 52px);
+    font-size: clamp(34px, 8vw, 48px);
   }
 
   .landing-intro {
     font-size: 15px;
+  }
+
+  .landing-hero-actions {
+    margin-top: 24px;
   }
 
   .landing-hero-note {
@@ -599,10 +605,5 @@
 @media (max-width: 420px) {
   .landing-header {
     row-gap: 8px;
-  }
-
-  .landing-nav {
-    width: 100%;
-    justify-content: flex-end;
   }
 }

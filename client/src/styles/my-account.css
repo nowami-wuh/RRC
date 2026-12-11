@@ -543,6 +543,7 @@
     .account-layout {
         flex-direction: column;
         gap: 18px;
+        align-items: stretch;
     }
 
     .profile-col {

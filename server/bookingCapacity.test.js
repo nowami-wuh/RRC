@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_DAILY_BOOKING_LIMIT, getBookingCounts, getBookingDates } from './bookingCapacity.js';
 
-test('daily booking limit defaults to two', () => {
-  assert.equal(DEFAULT_DAILY_BOOKING_LIMIT, 2);
+test('daily booking limit defaults to three', () => {
+  assert.equal(DEFAULT_DAILY_BOOKING_LIMIT, 3);
 });
 
 test('counts active bookings across every day in a multi-day event', () => {

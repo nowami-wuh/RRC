@@ -472,6 +472,7 @@ router.patch('/requests/:requestCode', async (req, res) => {
     const hasBillChanged = billing !== undefined && (
       Number(nextBilling?.additionalCharges || 0) !== Number(currentBilling?.additionalCharges || 0)
       || Number(nextBilling?.total || 0) !== Number(currentBilling?.total || 0)
+      || JSON.stringify(nextBilling?.postEventCharges || []) !== JSON.stringify(currentBilling?.postEventCharges || [])
     );
     if (hasBillChanged && status === undefined && rows[0]?.customer_public_id) {
       try {
