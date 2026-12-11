@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sendAdminEmailChangeVerificationEmail, sendAdminNewRequestEmail } from './mailer.js';
+import {
+  sendAdminEmailChangeVerificationEmail,
+  sendAdminNewRequestEmail,
+  sendCustomerPasswordChangeVerificationEmail,
+} from './mailer.js';
 
 test('admin request email uses the current recipient and escapes request details', async () => {
   const previousApiKey = process.env.BREVO_API_KEY;
@@ -61,6 +65,34 @@ test('admin email change code is sent to the proposed email address', async () =
     await sendAdminEmailChangeVerificationEmail('new-admin@example.com', '123456');
     assert.deepEqual(payload.to, [{ email: 'new-admin@example.com' }]);
     assert.match(payload.textContent, /123456/);
+    assert.match(payload.textContent, /expire in 10 minutes/i);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousApiKey === undefined) {
+      delete process.env.BREVO_API_KEY;
+    } else {
+      process.env.BREVO_API_KEY = previousApiKey;
+    }
+  }
+});
+
+test('customer password change email includes the verification code and expiry', async () => {
+  const previousApiKey = process.env.BREVO_API_KEY;
+  const previousFetch = globalThis.fetch;
+  let payload;
+  process.env.BREVO_API_KEY = 'test-api-key';
+  globalThis.fetch = async (_url, options) => {
+    payload = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({ messageId: 'test-message-id' }),
+    };
+  };
+
+  try {
+    await sendCustomerPasswordChangeVerificationEmail('customer@example.com', '123456');
+    assert.deepEqual(payload.to, [{ email: 'customer@example.com' }]);
+    assert.match(payload.textContent, /password change verification code is: 123456/i);
     assert.match(payload.textContent, /expire in 10 minutes/i);
   } finally {
     globalThis.fetch = previousFetch;

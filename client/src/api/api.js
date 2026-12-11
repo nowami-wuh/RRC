@@ -346,6 +346,20 @@ export function changeUserPassword(userId, currentPassword, newPassword) {
   });
 }
 
+export function initiateCustomerPasswordChange(currentPassword) {
+  return request('/user/password/change/initiate', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword }),
+  });
+}
+
+export function verifyCustomerPasswordChange(code, newPassword) {
+  return request('/user/password/change/verify', {
+    method: 'POST',
+    body: JSON.stringify({ code, newPassword }),
+  });
+}
+
 export function fetchChatMessages(userId) {
   return request(userId ? `/chat/messages?userId=${encodeURIComponent(userId)}` : '/chat/messages');
 }

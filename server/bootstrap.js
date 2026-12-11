@@ -102,6 +102,15 @@ export async function ensureDatabaseSchema() {
   `);
 
   await execute(`
+    CREATE TABLE IF NOT EXISTS customer_password_change_verifications (
+      customer_public_id VARCHAR(40) PRIMARY KEY,
+      code VARCHAR(6) NOT NULL,
+      attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `);
+
+  await execute(`
     CREATE TABLE IF NOT EXISTS events (
       id INT AUTO_INCREMENT PRIMARY KEY,
       event_date DATE NOT NULL UNIQUE,

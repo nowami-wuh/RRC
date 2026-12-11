@@ -157,6 +157,24 @@ export async function sendAdminEmailChangeVerificationEmail(email, code) {
   });
 }
 
+export async function sendCustomerPasswordChangeVerificationEmail(email, code) {
+  await sendMail({
+    to: email,
+    subject: 'RRC Lights & Sounds – Verify Your Password Change',
+    text: `Your password change verification code is: ${code}\n\nThis code will expire in 10 minutes. If you did not request this change, please ignore this email.`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
+        <h2 style="color: #38629B; text-align: center;">RRC Lights &amp; Sounds</h2>
+        <p>Enter this code to confirm your customer account password change:</p>
+        <div style="font-size: 32px; font-weight: bold; text-align: center; letter-spacing: 5px; margin: 30px 0; color: #1E3F9E;">
+          ${escapeHtml(code)}
+        </div>
+        <p>This code expires in <strong>10 minutes</strong>. If you did not request this change, ignore this email.</p>
+      </div>
+    `,
+  });
+}
+
 export async function sendSignupConfirmationEmail(email, username = '') {
   await sendMail({
     to: email,

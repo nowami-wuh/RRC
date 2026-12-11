@@ -1,8 +1,11 @@
 import express from 'express';
 import { randomInt } from 'node:crypto';
-import { execute, query } from '../db.js';
+import { execute, query, transaction } from '../db.js';
 import { getOnlineUsers, isUserOnline } from '../authMiddleware.js';
-import { sendAdminEmailChangeVerificationEmail } from '../mailer.js';
+import {
+  sendAdminEmailChangeVerificationEmail,
+  sendCustomerPasswordChangeVerificationEmail,
+} from '../mailer.js';
 import { hashPassword, verifyPassword } from '../passwords.js';
 
 const router = express.Router();
@@ -311,47 +314,166 @@ router.post('/profile', async (req, res) => {
     });
 });
 
+router.post('/password/change/initiate', async (req, res) => {
+  if (req.user?.role !== 'customer' || typeof req.user.id !== 'string') {
+    return res.status(403).json({ error: 'Customer access is required.' });
+  }
+
+  const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+  if (!currentPassword) {
+    return res.status(400).json({ error: 'Current password is required.' });
+  }
+
+  try {
+    const rows = await query(
+      'SELECT email, password_hash FROM customers WHERE public_id = ? LIMIT 1',
+      [req.user.id],
+    );
+    const customer = rows[0];
+    if (!customer) return res.status(404).json({ error: 'User not found.' });
+    if (!await verifyPassword(currentPassword, customer.password_hash)) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    const email = String(customer.email || '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'A valid email address is required on your account.' });
+    }
+
+    const recentRequests = await query(
+      `SELECT 1 FROM customer_password_change_verifications
+       WHERE customer_public_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 60 SECOND)
+       LIMIT 1`,
+      [req.user.id],
+    );
+    if (recentRequests.length) {
+      return res.status(429).json({ error: 'Please wait before requesting another verification code.' });
+    }
+
+    const code = String(randomInt(100000, 1000000));
+    await execute(
+      `INSERT INTO customer_password_change_verifications (customer_public_id, code, attempts)
+       VALUES (?, ?, 0)
+       ON DUPLICATE KEY UPDATE code = VALUES(code), attempts = 0, created_at = CURRENT_TIMESTAMP`,
+      [req.user.id, code],
+    );
+
+    try {
+      await sendCustomerPasswordChangeVerificationEmail(email, code);
+    } catch (error) {
+      try {
+        await execute(
+          'DELETE FROM customer_password_change_verifications WHERE customer_public_id = ? AND code = ?',
+          [req.user.id, code],
+        );
+      } catch (cleanupError) {
+        console.error('Unable to clear failed customer password verification:', cleanupError);
+      }
+      console.error('Customer password change verification email failed:', error);
+      return res.status(500).json({
+        error: 'Could not send the verification code right now. Please try again later.',
+        code: 'EMAIL_SEND_FAILED',
+      });
+    }
+
+    return res.json({ success: true, message: 'Verification code sent to your registered email.' });
+  } catch (error) {
+    console.error('Customer password change verification initiation failed:', error);
+    return res.status(500).json({ error: error.message || 'Unable to start password verification.' });
+  }
+});
+
+router.post('/password/change/verify', async (req, res) => {
+  if (req.user?.role !== 'customer' || typeof req.user.id !== 'string') {
+    return res.status(403).json({ error: 'Customer access is required.' });
+  }
+
+  const code = String(req.body?.code || '').trim();
+  const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+  if (!/^\d{6}$/.test(code)) {
+    return res.status(400).json({ error: 'Enter the 6-digit verification code.', field: 'code' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters.' });
+  }
+
+  try {
+    const result = await transaction(async (connection) => {
+      const [rows] = await connection.execute(
+        `SELECT code, attempts FROM customer_password_change_verifications
+         WHERE customer_public_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 10 MINUTE)
+         LIMIT 1 FOR UPDATE`,
+        [req.user.id],
+      );
+      const verification = rows[0];
+      if (!verification || verification.attempts >= 5) {
+        return { status: 400, error: 'Invalid or expired verification code.' };
+      }
+      if (verification.code !== code) {
+        await connection.execute(
+          'UPDATE customer_password_change_verifications SET attempts = attempts + 1 WHERE customer_public_id = ?',
+          [req.user.id],
+        );
+        return { status: 400, error: 'Invalid or expired verification code.' };
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+      const [update] = await connection.execute(
+        'UPDATE customers SET password_hash = ? WHERE public_id = ?',
+        [passwordHash, req.user.id],
+      );
+      if (!update.affectedRows) {
+        await connection.execute(
+          'DELETE FROM customer_password_change_verifications WHERE customer_public_id = ?',
+          [req.user.id],
+        );
+        return { status: 404, error: 'User not found.' };
+      }
+
+      await connection.execute(
+        'DELETE FROM customer_password_change_verifications WHERE customer_public_id = ?',
+        [req.user.id],
+      );
+      return { status: 200 };
+    });
+    if (result.status !== 200) return res.status(result.status).json({ error: result.error });
+    return res.json({ success: true, user: { id: req.user.id } });
+  } catch (error) {
+    console.error('Customer password change verification failed:', error);
+    return res.status(500).json({ error: error.message || 'Unable to update password.' });
+  }
+});
+
 router.post('/password', async (req, res) => {
-  const { userId, currentPassword, newPassword } = req.body;
-  if (!userId) {
-    return res.status(400).json({ error: 'userId is required' });
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Customer password changes require email verification.' });
+  }
+
+  const adminId = getAdminId(req);
+  const { userId, currentPassword, newPassword } = req.body || {};
+  if (!adminId || userId !== `ADMIN-${adminId}`) {
+    return res.status(403).json({ error: 'You may only change your own password.' });
   }
   if (!currentPassword) {
     return res.status(400).json({ error: 'Current password is required.' });
   }
-  if (!newPassword || newPassword.length < 8) {
-    return res.status(400).json({ error: 'New password must be at least 8 characters' });
+  if (typeof newPassword !== 'string' || newPassword.length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters.' });
   }
 
   try {
-    if (typeof userId === 'string' && userId.startsWith('ADMIN-')) {
-      const adminId = parseInt(userId.replace('ADMIN-', ''), 10);
-
-      const rows = await query('SELECT password_hash FROM admins WHERE id = ? LIMIT 1', [adminId]);
-      if (!rows[0]) return res.status(404).json({ error: 'Admin not found' });
-      const valid = await verifyPassword(currentPassword, rows[0].password_hash);
-      if (!valid) {
-        return res.status(401).json({ error: 'Current password is incorrect.' });
-      }
-
-      const passwordHash = await hashPassword(newPassword);
-      await execute('UPDATE admins SET password_hash = ? WHERE id = ?', [passwordHash, adminId]);
-      return res.json({ user: { id: userId } });
-    }
-
-    // Customer — verify current password
-    const rows = await query('SELECT password_hash FROM customers WHERE public_id = ? LIMIT 1', [userId]);
-    if (!rows[0]) return res.status(404).json({ error: 'User not found' });
-    const valid = await verifyPassword(currentPassword, rows[0].password_hash);
-    if (!valid) {
+    const rows = await query('SELECT password_hash FROM admins WHERE id = ? LIMIT 1', [adminId]);
+    if (!rows[0]) return res.status(404).json({ error: 'Admin not found.' });
+    if (!await verifyPassword(currentPassword, rows[0].password_hash)) {
       return res.status(401).json({ error: 'Current password is incorrect.' });
     }
 
     const passwordHash = await hashPassword(newPassword);
-    await execute('UPDATE customers SET password_hash = ? WHERE public_id = ?', [passwordHash, userId]);
+    await execute('UPDATE admins SET password_hash = ? WHERE id = ?', [passwordHash, adminId]);
     return res.json({ user: { id: userId } });
   } catch (error) {
-    return res.status(500).json({ error: error.message || 'Unable to update password' });
+    console.error('Admin password update failed:', error);
+    return res.status(500).json({ error: error.message || 'Unable to update password.' });
   }
 });
 

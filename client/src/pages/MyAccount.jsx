@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { fetchUser, updateUserProfile, removeUserAvatar, changeUserPassword, checkUsernameAvailability, confirmAdminEmailChangePassword, initiateAdminEmailChange, verifyAdminEmailChange } from '../api/api';
+import { fetchUser, updateUserProfile, removeUserAvatar, changeUserPassword, initiateCustomerPasswordChange, verifyCustomerPasswordChange, checkUsernameAvailability, confirmAdminEmailChangePassword, initiateAdminEmailChange, verifyAdminEmailChange } from '../api/api';
 import '../styles/my-account.css';
 
 function isValidPhilippinePhone(phone) {
@@ -79,6 +79,9 @@ export default function MyAccount() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
+  const [passwordCodeSent, setPasswordCodeSent] = useState(false);
+  const [passwordCode, setPasswordCode] = useState('');
+  const [passwordResendSeconds, setPasswordResendSeconds] = useState(0);
   const [message, setMessage] = useState({ text: '', type: '' });
   const [saving, setSaving] = useState(false);
   const [usernameAvail, setUsernameAvail] = useState({ status: 'idle', message: '' });
@@ -119,6 +122,14 @@ export default function MyAccount() {
     };
   }, [authUser?.id]);
 
+  useEffect(() => {
+    if (passwordResendSeconds <= 0) return undefined;
+    const timer = window.setTimeout(() => {
+      setPasswordResendSeconds((seconds) => Math.max(0, seconds - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [passwordResendSeconds]);
+
   // Debounced username availability check — only runs when editing username
   useEffect(() => {
     if (editField !== 'username') {
@@ -157,6 +168,9 @@ export default function MyAccount() {
     setCurrentPassword('');
     setShowCurrent(false);
     setShowNew(false);
+    setPasswordCodeSent(false);
+    setPasswordCode('');
+    setPasswordResendSeconds(0);
     setUsernameAvail({ status: 'idle', message: '' });
     setAdminEmailCodeSent(false);
     setAdminEmailCode('');
@@ -207,17 +221,31 @@ export default function MyAccount() {
       if (editField === 'password') {
         if (!currentPassword) {
           showMsg('Please enter your current password.', 'error');
-          setSaving(false);
           return;
         }
         if (!fieldValue || fieldValue.length < 8) {
           showMsg('New password must be at least 8 characters.', 'error');
-          setSaving(false);
           return;
         }
-        await changeUserPassword(authUser.id, currentPassword, fieldValue);
-        showMsg('Password updated successfully.');
-        closeModal();
+        if (isAdmin) {
+          await changeUserPassword(authUser.id, currentPassword, fieldValue);
+          showMsg('Password updated successfully.');
+          closeModal();
+        } else if (!passwordCodeSent) {
+          await initiateCustomerPasswordChange(currentPassword);
+          setPasswordCodeSent(true);
+          setPasswordCode('');
+          setPasswordResendSeconds(60);
+          showMsg(`Verification code sent to ${user.email}.`);
+        } else {
+          if (!/^\d{6}$/.test(passwordCode.trim())) {
+            showMsg('Enter the 6-digit verification code.', 'error');
+            return;
+          }
+          await verifyCustomerPasswordChange(passwordCode.trim(), fieldValue);
+          showMsg('Password updated successfully.');
+          closeModal();
+        }
       } else {
         if (editField === 'phone') {
           if (!isValidPhilippinePhone(fieldValue)) {
@@ -249,7 +277,26 @@ export default function MyAccount() {
         closeModal();
       }
     } catch (err) {
+      if (err.status === 429 && editField === 'password' && !isAdmin) {
+        setPasswordCodeSent(true);
+        setPasswordResendSeconds(60);
+      }
       showMsg(err.message || 'Unable to save changes.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResendPasswordCode = async () => {
+    setSaving(true);
+    try {
+      await initiateCustomerPasswordChange(currentPassword);
+      setPasswordCode('');
+      setPasswordResendSeconds(60);
+      showMsg('A new verification code was sent to your registered email.');
+    } catch (err) {
+      if (err.status === 429) setPasswordResendSeconds(60);
+      showMsg(err.message || 'Unable to resend the verification code.', 'error');
     } finally {
       setSaving(false);
     }
@@ -373,7 +420,14 @@ export default function MyAccount() {
                   <span className="info-label">Password</span>
                   <span className="info-value pw-dots"><span className="dot" /><span className="dot" /><span className="dot" /><span className="dot" /><span className="dot" /><span className="dot" /></span>
                 </div>
-                <button className="pill-btn" onClick={() => { setEditField('password'); setFieldValue(''); setCurrentPassword(''); }}>
+                <button className="pill-btn" onClick={() => {
+                  setEditField('password');
+                  setFieldValue('');
+                  setCurrentPassword('');
+                  setPasswordCodeSent(false);
+                  setPasswordCode('');
+                  setPasswordResendSeconds(0);
+                }}>
                   Change
                 </button>
               </div>
@@ -406,7 +460,7 @@ export default function MyAccount() {
               <button className="modal-close" onClick={closeModal}>×</button>
             </div>
             <div className="modal-body">
-              {/* Password modal: current password + new password */}
+              {/* Password modal: customer changes require an email code before saving */}
               {editField === 'password' ? (
                 <>
                   <label className="m-label">Current Password</label>
@@ -452,6 +506,32 @@ export default function MyAccount() {
                       {showNew ? <EyeOpen /> : <EyeOff />}
                     </button>
                   </div>
+                  {!isAdmin && passwordCodeSent && (
+                    <>
+                      <p className="account-field-status">
+                        A 6-digit code was sent to {user.email}. It expires in 10 minutes.
+                      </p>
+                      <label className="m-label">Verification Code</label>
+                      <input
+                        className="field-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        value={passwordCode}
+                        onChange={(e) => setPasswordCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        style={{ width: '100%', boxSizing: 'border-box' }}
+                      />
+                      <button
+                        className="pill-btn"
+                        type="button"
+                        onClick={handleResendPasswordCode}
+                        disabled={saving || passwordResendSeconds > 0}
+                      >
+                        {passwordResendSeconds > 0 ? `Resend code in ${passwordResendSeconds}s` : 'Resend code'}
+                      </button>
+                    </>
+                  )}
                 </>
               ) : editField === 'email' && isAdmin && !adminEmailPasswordConfirmed ? (
                 <>
@@ -549,18 +629,22 @@ export default function MyAccount() {
                     || (editField === 'username' && usernameAvail.status === 'taken')
                     || (editField === 'email' && isAdmin && !adminEmailPasswordConfirmed && !adminEmailPassword)
                     || (editField === 'email' && isAdmin && adminEmailCodeSent && adminEmailCode.length !== 6)
+                    || (editField === 'password' && !isAdmin && passwordCodeSent && passwordCode.length !== 6)
                   }
                   style={{
                     opacity: saving
                       || (editField === 'username' && usernameAvail.status === 'taken')
                       || (editField === 'email' && isAdmin && !adminEmailPasswordConfirmed && !adminEmailPassword)
                       || (editField === 'email' && isAdmin && adminEmailCodeSent && adminEmailCode.length !== 6)
+                      || (editField === 'password' && !isAdmin && passwordCodeSent && passwordCode.length !== 6)
                       ? 0.5 : 1,
                   }}
                 >
                   {saving
                     ? 'Saving…'
-                    : editField === 'email' && isAdmin
+                    : editField === 'password' && !isAdmin
+                      ? passwordCodeSent ? 'Verify & Change Password' : 'Send Verification Code'
+                      : editField === 'email' && isAdmin
                       ? !adminEmailPasswordConfirmed
                         ? 'Continue'
                         : adminEmailCodeSent

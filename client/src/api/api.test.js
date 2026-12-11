@@ -7,6 +7,8 @@ import {
   fetchEvents,
   fetchInventory,
   fetchPackages,
+  initiateCustomerPasswordChange,
+  verifyCustomerPasswordChange,
 } from './api.js';
 
 const originalFetch = globalThis.fetch;
@@ -108,4 +110,26 @@ test('inquiry profile requests omit invalid customer IDs', async () => {
   await fetchAdminInquiryProfiles([null, '', ' customer-1 ', 'x'.repeat(41)]);
 
   assert.deepEqual(requestBody, { customerIds: ['customer-1'] });
+});
+
+test('customer password changes use separate verification initiation and completion requests', async () => {
+  mockLocalStorage();
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url: String(url), options });
+    return new Response(JSON.stringify({ success: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  await initiateCustomerPasswordChange('current-password');
+  await verifyCustomerPasswordChange('123456', 'new-password');
+
+  assert.match(calls[0].url, /\/user\/password\/change\/initiate$/);
+  assert.equal(calls[0].options.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { currentPassword: 'current-password' });
+  assert.match(calls[1].url, /\/user\/password\/change\/verify$/);
+  assert.equal(calls[1].options.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[1].options.body), { code: '123456', newPassword: 'new-password' });
 });
