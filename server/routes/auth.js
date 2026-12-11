@@ -450,7 +450,7 @@ router.post('/signup-initiate', async (req, res) => {
       // Clean up the pending registration so the user can retry
       await execute('DELETE FROM pending_registrations WHERE email = ?', [email]).catch(() => {});
       return res.status(500).json({
-        error: 'Failed to send verification email. Please check your email address and try again.',
+        error: 'We could not send your verification email right now. Please try again later or contact support.',
         code: 'EMAIL_SEND_FAILED',
       });
     }
@@ -569,7 +569,7 @@ router.post('/reset-initiate', async (req, res) => {
       // Clean up the reset record so the user can retry
       await execute('DELETE FROM password_resets WHERE email = ?', [email]).catch(() => {});
       return res.status(500).json({
-        error: 'Failed to send verification email. Please try again.',
+        error: 'We could not send your verification email right now. Please try again later or contact support.',
         code: 'EMAIL_SEND_FAILED',
       });
     }
