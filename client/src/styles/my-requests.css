@@ -1288,18 +1288,17 @@
   .status-timeline {
     width: 100%;
     box-sizing: border-box;
-    justify-content: flex-start;
-    padding: 12px 16px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: thin;
+    justify-content: space-between;
+    padding: 12px;
+    overflow: hidden;
   }
-  .timeline-step { flex: 0 0 96px; }
-  .status-timeline::-webkit-scrollbar { height: 4px; }
-  .status-timeline::-webkit-scrollbar-thumb {
-    background: #aebbd0;
-    border-radius: 4px;
+  .timeline-step {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .step-label {
+    max-width: 100%;
+    font-size: 9px;
   }
   .event-meta > .event-date-time {
     display: grid;
