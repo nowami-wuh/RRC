@@ -16,6 +16,23 @@ const STATUS_TABS = [
   { key: 'denied',    label: 'Denied' },
   { key: 'cancelled', label: 'Cancelled' },
 ];
+const REQUESTS_VIEW_STATE_PREFIX = 'rrc-my-requests-view:';
+
+function readRequestsViewState(userId) {
+  if (!userId) return {};
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(`${REQUESTS_VIEW_STATE_PREFIX}${userId}`) || '{}');
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    return {
+      activeTab: typeof saved.activeTab === 'string' ? saved.activeTab : '',
+      expandedId: typeof saved.expandedId === 'string' ? saved.expandedId : '',
+      searchId: typeof saved.searchId === 'string' ? saved.searchId : '',
+    };
+  } catch (error) {
+    console.error('Unable to restore the requests view:', error);
+    return {};
+  }
+}
 
 function getTabKey(status) {
   if (!status) return 'pending';
@@ -512,12 +529,12 @@ function RequestCard({ req, isExpanded, isHighlighted, onToggle, onCancel, onEdi
             <div className="event-info">
               <span className="event-title-main">{ev.title || 'Untitled Event'}</span>
               <div className="event-meta">
-                <span>
+                <span className="event-date-time">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
                     <path d="M3 9H21M7 3V5M17 3V5M6.2 21H17.8C18.9201 21 19.4802 21 19.908 20.782C20.2843 20.5903 20.5903 20.2843 20.782 19.908C21 19.4802 21 18.9201 21 17.8V8.2C21 7.07989 21 6.51984 20.782 6.09202C20.5903 5.71569 20.2843 5.40973 19.908 5.21799C19.4802 5 18.9201 5 17.8 5H6.2C5.0799 5 4.51984 5 4.09202 5.21799C3.71569 5.40973 3.40973 5.71569 3.21799 6.09202C3 6.51984 3 7.07989 3 8.2V17.8C3 18.9201 3 19.4802 3.21799 19.908C3.40973 20.2843 3.71569 20.5903 4.09202 20.782C4.51984 21 5.07989 21 6.2 21Z" stroke="#666" strokeWidth="1.8" strokeLinecap="round" />
                   </svg>
-                  {formatEventDate(ev)}
-                  &nbsp;|&nbsp; {formatTime12Hour(ev.timeStart)} – {formatTime12Hour(ev.timeEnd)}
+                  <span className="event-date">{formatEventDate(ev)}</span>
+                  <span className="event-time">{formatTime12Hour(ev.timeStart)} – {formatTime12Hour(ev.timeEnd)}</span>
                 </span>
                 <span>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -525,16 +542,11 @@ function RequestCard({ req, isExpanded, isHighlighted, onToggle, onCancel, onEdi
                   </svg>
                   {req.type === 'rent'
                     ? ev.deliveryMethod === 'delivery'
-                      ? `Delivery to ${ev.venue}`
+                      ? `Delivery to ${[ev.address, ev.venue].filter(Boolean).join(', ') || 'Address not provided'}`
                       : 'Customer pickup'
-                    : ev.venue}
+                    : [ev.address, ev.venue].filter(Boolean).join(', ')}
                 </span>
               </div>
-              {ev.address && (
-                <div className="event-address">
-                  Landmark / full address: <strong>{ev.address}</strong>
-                </div>
-              )}
             </div>
             {req.type !== 'rent' && ev.pax && (
               <div className="event-pax">
@@ -736,12 +748,15 @@ export default function MyRequests() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [savedView] = useState(() => readRequestsViewState(user?.id));
 
   const [requests,    setRequests]    = useState([]);
-  const [activeTab,   setActiveTab]   = useState('all');
+  const [activeTab,   setActiveTab]   = useState(() => (
+    STATUS_TABS.some((tab) => tab.key === savedView.activeTab) ? savedView.activeTab : 'all'
+  ));
   const [loading,     setLoading]     = useState(true);
   const [error,       setError]       = useState('');
-  const [expandedId,  setExpandedId]  = useState(null);
+  const [expandedId,  setExpandedId]  = useState(() => savedView.expandedId || null);
   const [cancelModal, setCancelModal] = useState(null);
   const [cancelling,  setCancelling]  = useState(false);
   const [cancelError, setCancelError] = useState('');
@@ -756,10 +771,23 @@ export default function MyRequests() {
     bank_account_name: '',
     payment_methods: [],
   });
-  const [searchId,    setSearchId]    = useState(location.state?.searchId || '');
+  const [searchId,    setSearchId]    = useState(location.state?.searchId || savedView.searchId || '');
   const highlightRef = useRef(null);
   const tabsBarRef   = useRef(null);
   const tabsWrapRef  = useRef(null);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    try {
+      sessionStorage.setItem(`${REQUESTS_VIEW_STATE_PREFIX}${user.id}`, JSON.stringify({
+        activeTab,
+        expandedId,
+        searchId,
+      }));
+    } catch (error) {
+      console.error('Unable to save the requests view:', error);
+    }
+  }, [activeTab, expandedId, searchId, user?.id]);
 
   // ── Data Loading ─────────────────────────────────────────────────────────────
 

@@ -6,7 +6,7 @@ import {
   sendAdminEmailChangeVerificationEmail,
   sendCustomerPasswordChangeVerificationEmail,
 } from '../mailer.js';
-import { hashPassword, verifyPassword } from '../passwords.js';
+import { getPasswordLength, hashPassword, verifyPassword } from '../passwords.js';
 
 const router = express.Router();
 
@@ -23,13 +23,14 @@ router.get('/', (req, res) => {
 
   if (typeof userId === 'string' && userId.startsWith('ADMIN-')) {
     const adminId = parseInt(userId.replace('ADMIN-', ''), 10);
-    query('SELECT id, username, email, email_verified, full_name, avatar FROM admins WHERE id = ? LIMIT 1', [adminId])
+    query('SELECT id, username, email, email_verified, full_name, avatar, password_length FROM admins WHERE id = ? LIMIT 1', [adminId])
       .then((rows) => {
         const user = rows[0];
         if (!user) {
           return res.status(404).json({ error: 'Admin not found' });
         }
-        return res.json({ user: { id: `ADMIN-${user.id}`, username: user.username, email: user.email, emailVerified: Number(user.email_verified) === 1, phone: '', fullName: user.full_name, avatar: user.avatar || null } });
+        const isOwnAccount = req.user?.id === `ADMIN-${user.id}`;
+        return res.json({ user: { id: `ADMIN-${user.id}`, username: user.username, email: user.email, emailVerified: Number(user.email_verified) === 1, phone: '', fullName: user.full_name, avatar: user.avatar || null, passwordLength: isOwnAccount && user.password_length != null ? Number(user.password_length) : null } });
       })
       .catch((error) => {
         res.status(500).json({ error: error.message || 'Unable to load admin' });
@@ -37,7 +38,7 @@ router.get('/', (req, res) => {
     return;
   }
 
-  query('SELECT public_id, username, email, phone, avatar FROM customers WHERE public_id = ? LIMIT 1', [userId])
+  query('SELECT public_id, username, email, phone, avatar, password_length FROM customers WHERE public_id = ? LIMIT 1', [userId])
     .then((rows) => {
       const user = rows[0];
       if (!user) {
@@ -51,6 +52,9 @@ router.get('/', (req, res) => {
           email: user.email,
           phone: user.phone,
           avatar: user.avatar || null,
+          passwordLength: req.user?.id === user.public_id && user.password_length != null
+            ? Number(user.password_length)
+            : null,
           online: isUserOnline(user.public_id),
         },
       });
@@ -252,9 +256,10 @@ router.post('/profile', async (req, res) => {
       [update.username || null, update.email ? String(update.email).trim().toLowerCase() : null, update.fullName || null, removeAvatar, update.avatar || null, adminId],
     )
       .then(async () => {
-        const rows = await query('SELECT id, username, email, email_verified, full_name, avatar FROM admins WHERE id = ? LIMIT 1', [adminId]);
+        const rows = await query('SELECT id, username, email, email_verified, full_name, avatar, password_length FROM admins WHERE id = ? LIMIT 1', [adminId]);
         const admin = rows[0];
-        return res.json({ user: { id: `ADMIN-${admin.id}`, username: admin.username, email: admin.email, emailVerified: Number(admin.email_verified) === 1, phone: '', fullName: admin.full_name, avatar: admin.avatar || null } });
+        const isOwnAccount = req.user?.id === `ADMIN-${admin.id}`;
+        return res.json({ user: { id: `ADMIN-${admin.id}`, username: admin.username, email: admin.email, emailVerified: Number(admin.email_verified) === 1, phone: '', fullName: admin.full_name, avatar: admin.avatar || null, passwordLength: isOwnAccount && admin.password_length != null ? Number(admin.password_length) : null } });
       })
       .catch((error) => {
         res.status(500).json({ error: error.message || 'Unable to update admin profile' });
@@ -306,8 +311,8 @@ router.post('/profile', async (req, res) => {
     [update.username || null, update.email ? String(update.email).trim().toLowerCase() : null, update.phone || update.contact || null, removeAvatar, update.avatar || null, userId],
   )
     .then(async () => {
-      const rows = await query('SELECT public_id, username, email, phone, avatar FROM customers WHERE public_id = ? LIMIT 1', [userId]);
-      return res.json({ user: { id: rows[0].public_id, username: rows[0].username, email: rows[0].email, phone: rows[0].phone, avatar: rows[0].avatar || null } });
+      const rows = await query('SELECT public_id, username, email, phone, avatar, password_length FROM customers WHERE public_id = ? LIMIT 1', [userId]);
+      return res.json({ user: { id: rows[0].public_id, username: rows[0].username, email: rows[0].email, phone: rows[0].phone, avatar: rows[0].avatar || null, passwordLength: req.user?.id === rows[0].public_id && rows[0].password_length != null ? Number(rows[0].password_length) : null } });
     })
     .catch((error) => {
       res.status(500).json({ error: error.message || 'Unable to update profile' });
@@ -419,8 +424,8 @@ router.post('/password/change/verify', async (req, res) => {
 
       const passwordHash = await hashPassword(newPassword);
       const [update] = await connection.execute(
-        'UPDATE customers SET password_hash = ? WHERE public_id = ?',
-        [passwordHash, req.user.id],
+        'UPDATE customers SET password_hash = ?, password_length = ? WHERE public_id = ?',
+        [passwordHash, getPasswordLength(newPassword), req.user.id],
       );
       if (!update.affectedRows) {
         await connection.execute(
@@ -437,7 +442,10 @@ router.post('/password/change/verify', async (req, res) => {
       return { status: 200 };
     });
     if (result.status !== 200) return res.status(result.status).json({ error: result.error });
-    return res.json({ success: true, user: { id: req.user.id } });
+    return res.json({
+      success: true,
+      user: { id: req.user.id, passwordLength: getPasswordLength(newPassword) },
+    });
   } catch (error) {
     console.error('Customer password change verification failed:', error);
     return res.status(500).json({ error: error.message || 'Unable to update password.' });
@@ -469,8 +477,12 @@ router.post('/password', async (req, res) => {
     }
 
     const passwordHash = await hashPassword(newPassword);
-    await execute('UPDATE admins SET password_hash = ? WHERE id = ?', [passwordHash, adminId]);
-    return res.json({ user: { id: userId } });
+    const passwordLength = getPasswordLength(newPassword);
+    await execute(
+      'UPDATE admins SET password_hash = ?, password_length = ? WHERE id = ?',
+      [passwordHash, passwordLength, adminId],
+    );
+    return res.json({ user: { id: userId, passwordLength } });
   } catch (error) {
     console.error('Admin password update failed:', error);
     return res.status(500).json({ error: error.message || 'Unable to update password.' });

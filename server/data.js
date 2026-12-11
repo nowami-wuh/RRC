@@ -1,18 +1,3 @@
-import bcrypt from 'bcrypt';
-import { BCRYPT_SALT_ROUNDS } from './passwords.js';
-
-const defaultPassword = 'password123';
-
-export const sampleUsers = [
-  {
-    id: 'RRC-000001',
-    username: 'testuser',
-    email: 'test@example.com',
-    contact: '09171234567',
-    passwordHash: bcrypt.hashSync(defaultPassword, BCRYPT_SALT_ROUNDS),
-  },
-];
-
 export const sampleEvents = {
   '2026-06-06': [
     { time: '10:00AM - 2:00PM', title: 'Birthday Celebration' },

@@ -1,5 +1,5 @@
 import { execute, query, safeJson, transaction } from './db.js';
-import { hashPassword } from './passwords.js';
+import { getPasswordLength, hashPassword } from './passwords.js';
 import { DEFAULT_DAILY_BOOKING_LIMIT } from './bookingCapacity.js';
 import { parseEquipmentList, releaseEquipmentStock } from './inventoryHelpers.js';
 
@@ -53,6 +53,7 @@ export async function ensureDatabaseSchema() {
       phone VARCHAR(50) NOT NULL,
       avatar LONGTEXT NULL,
       password_hash VARCHAR(255) NOT NULL,
+      password_length INT UNSIGNED NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -63,6 +64,7 @@ export async function ensureDatabaseSchema() {
       username VARCHAR(100) NOT NULL,
       phone VARCHAR(50) NOT NULL,
       password_hash VARCHAR(255) NOT NULL,
+      password_length INT UNSIGNED NULL,
       code VARCHAR(6) NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
@@ -85,10 +87,14 @@ export async function ensureDatabaseSchema() {
       full_name VARCHAR(150) NOT NULL,
       avatar LONGTEXT NULL,
       password_hash VARCHAR(255) NOT NULL,
+      password_length INT UNSIGNED NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
   await addColumnIfMissing('ALTER TABLE admins ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 0 AFTER email');
+  await addColumnIfMissing('ALTER TABLE customers ADD COLUMN password_length INT UNSIGNED NULL AFTER password_hash');
+  await addColumnIfMissing('ALTER TABLE pending_registrations ADD COLUMN password_length INT UNSIGNED NULL AFTER password_hash');
+  await addColumnIfMissing('ALTER TABLE admins ADD COLUMN password_length INT UNSIGNED NULL AFTER password_hash');
 
   await execute(`
     CREATE TABLE IF NOT EXISTS admin_email_verifications (
@@ -246,6 +252,7 @@ export async function ensureDatabaseSchema() {
       time_label VARCHAR(40) NOT NULL,
       original_text LONGTEXT NULL,
       edited_at TIMESTAMP NULL,
+      deleted_at TIMESTAMP NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -255,6 +262,7 @@ export async function ensureDatabaseSchema() {
   await addColumnIfMissing('ALTER TABLE chat_messages ADD COLUMN reply_to_json LONGTEXT NULL AFTER time_label');
   await addColumnIfMissing('ALTER TABLE chat_messages ADD COLUMN original_text LONGTEXT NULL AFTER time_label');
   await addColumnIfMissing('ALTER TABLE chat_messages ADD COLUMN edited_at TIMESTAMP NULL AFTER original_text');
+  await addColumnIfMissing('ALTER TABLE chat_messages ADD COLUMN deleted_at TIMESTAMP NULL AFTER edited_at');
   await addColumnIfMissing('ALTER TABLE request_payments ADD COLUMN receipt_image LONGTEXT NULL AFTER receipt_message_id');
   await addColumnIfMissing('ALTER TABLE customers ADD COLUMN avatar LONGTEXT NULL AFTER phone');
   await addColumnIfMissing('ALTER TABLE admins ADD COLUMN avatar LONGTEXT NULL AFTER full_name');
@@ -309,8 +317,8 @@ async function seedAuthData() {
   if (adminRows.length === 0 && process.env.ADMIN_BOOTSTRAP_USERNAME && process.env.ADMIN_BOOTSTRAP_PASSWORD) {
     const authPasswordHash = await hashPassword(process.env.ADMIN_BOOTSTRAP_PASSWORD);
     await execute(
-      'INSERT INTO admins (username, email, full_name, password_hash) VALUES (?, ?, ?, ?)',
-      [process.env.ADMIN_BOOTSTRAP_USERNAME, process.env.ADMIN_BOOTSTRAP_EMAIL || '', process.env.ADMIN_BOOTSTRAP_FULL_NAME || 'RRC Admin', authPasswordHash],
+      'INSERT INTO admins (username, email, full_name, password_hash, password_length) VALUES (?, ?, ?, ?, ?)',
+      [process.env.ADMIN_BOOTSTRAP_USERNAME, process.env.ADMIN_BOOTSTRAP_EMAIL || '', process.env.ADMIN_BOOTSTRAP_FULL_NAME || 'RRC Admin', authPasswordHash, getPasswordLength(process.env.ADMIN_BOOTSTRAP_PASSWORD)],
     );
   }
 }

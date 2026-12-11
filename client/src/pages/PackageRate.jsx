@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchPackages } from '../api/api';
+import { formatDisplayDate } from '../utils/dateTime';
 import { getPackagePaxLabel } from '../utils/packageRecommendation';
 import '../styles/package-rate.css';
 
@@ -114,7 +115,7 @@ export default function PackageRate() {
           />
           <span>
             {availabilityDate
-              ? `Quantities shown for ${availabilityDate}.`
+              ? `Quantities shown for ${formatDisplayDate(availabilityDate)}.`
               : 'Quantities show current stock.'}
           </span>
         </div>

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { editChatMessage, fetchChatMessages, postChatMessage } from '../api/api';
+import { deleteChatMessage, editChatMessage, fetchChatMessages, postChatMessage } from '../api/api';
 import '../styles/chat.css';
 import { formatTime12Hour } from '../utils/dateTime';
 
@@ -50,7 +50,7 @@ export default function ChatPage() {
     setSwipingMsgId(msgId);
     messageLongPressTimer.current = window.setTimeout(() => {
       const message = messages.find((item) => (item.id || messages.indexOf(item)) === msgId);
-      if (!message) return;
+      if (!message || message.isDeleted) return;
       setMessageMenu({ message, x: e.touches[0].clientX, y: e.touches[0].clientY });
       setTouchCurrentX(0);
     }, 550);
@@ -80,6 +80,7 @@ export default function ChatPage() {
 
   const handleMessageContextMenu = (event, message) => {
     event.preventDefault();
+    if (message.isDeleted) return;
     setMessageMenu({ message, x: event.clientX, y: event.clientY });
   };
 
@@ -127,6 +128,29 @@ export default function ChatPage() {
       cancelEditing();
     } catch (err) {
       setError(err.message || 'Unable to edit message.');
+    }
+  };
+
+  const handleDeleteMessage = async (message) => {
+    if (!message?.id || !window.confirm('Delete this message? The original content will no longer be visible.')) return;
+    try {
+      const response = await deleteChatMessage(message.id);
+      setMessages((prev) => prev.map((item) => {
+        if (item.id === message.id) return response.message;
+        if (String(item.replyTo?.id) === String(message.id)) {
+          return {
+            ...item,
+            replyTo: { ...item.replyTo, text: 'This message is deleted', image: null, isDeleted: true },
+          };
+        }
+        return item;
+      }));
+      if (editingMessage?.id === message.id) cancelEditing();
+      if (replyingTo?.id === message.id) setReplyingTo(null);
+      setMessageMenu(null);
+    } catch (err) {
+      setError(err.message || 'Unable to delete message.');
+      setMessageMenu(null);
     }
   };
 
@@ -250,7 +274,7 @@ export default function ChatPage() {
                       {message.senderName?.substring(0, 2).toUpperCase() || 'AD'}
                     </div>
                   )}
-                  {isOutgoing && (
+                  {isOutgoing && !message.isDeleted && (
                     <button
                       className="reply-trigger-btn"
                       title="Reply"
@@ -263,7 +287,7 @@ export default function ChatPage() {
                   )}
                   <div className={`bubble ${message.image ? 'image-bubble' : ''}`}>
                     {/* Quoted Reply Box */}
-                    {message.replyTo && (
+                    {!message.isDeleted && message.replyTo && (
                       <div
                         className="reply-quote-box"
                         onClick={() => message.replyTo.id && scrollToMessage(message.replyTo.id)}
@@ -275,7 +299,7 @@ export default function ChatPage() {
                         </div>
                       </div>
                     )}
-                    {message.originalText && (
+                    {!message.isDeleted && message.originalText && (
                       <button
                         className="edited-indicator"
                         type="button"
@@ -284,22 +308,26 @@ export default function ChatPage() {
                         Edited
                       </button>
                     )}
-                    {expandedOriginalId === message.id && message.originalText && (
+                    {!message.isDeleted && expandedOriginalId === message.id && message.originalText && (
                       <div className="original-message">{message.originalText}</div>
                     )}
-                    {message.text && <div>{message.text}</div>}
-                    {message.image && <img src={message.image} alt="Attachment" />}
+                    {message.isDeleted
+                      ? <div className="deleted-message-text">This message is deleted</div>
+                      : <>
+                        {message.text && <div>{message.text}</div>}
+                        {message.image && <img src={message.image} alt="Attachment" />}
+                      </>}
                     <div className="bubble-meta">
                       <span className="bubble-time">{message.time}</span>
                       {isOutgoing && <span className="read-tick">✓</span>}
                     </div>
                   </div>
-                  {isOutgoing && !message.image && message.id && (
+                  {isOutgoing && !message.isDeleted && !message.image && message.id && (
                     <button className="edit-message-btn" type="button" onClick={() => startEditing(message)} title="Edit message">
                       Edit
                     </button>
                   )}
-                  {!isOutgoing && (
+                  {!isOutgoing && !message.isDeleted && (
                     <button
                       className="reply-trigger-btn"
                       title="Reply"
@@ -380,12 +408,17 @@ export default function ChatPage() {
         <div className="message-menu-overlay" onClick={() => setMessageMenu(null)}>
           <div
             className="message-menu"
-            style={{ top: Math.min(messageMenu.y, window.innerHeight - 120), left: Math.min(messageMenu.x, window.innerWidth - 150) }}
+            style={{ top: Math.min(messageMenu.y, window.innerHeight - 160), left: Math.min(messageMenu.x, window.innerWidth - 150) }}
             onClick={(e) => e.stopPropagation()}
           >
-            <button type="button" onClick={() => { setReplyingTo(messageMenu.message); setMessageMenu(null); }}>Reply</button>
-            {messageMenu.message.senderRole === 'customer' && !messageMenu.message.image && messageMenu.message.id && (
+            {!messageMenu.message.isDeleted && (
+              <button type="button" onClick={() => { setReplyingTo(messageMenu.message); setMessageMenu(null); }}>Reply</button>
+            )}
+            {messageMenu.message.senderRole === 'customer' && !messageMenu.message.isDeleted && !messageMenu.message.image && messageMenu.message.id && (
               <button type="button" onClick={() => { startEditing(messageMenu.message); setMessageMenu(null); }}>Edit</button>
+            )}
+            {messageMenu.message.senderRole === 'customer' && !messageMenu.message.isDeleted && messageMenu.message.id && (
+              <button type="button" onClick={() => handleDeleteMessage(messageMenu.message)}>Delete</button>
             )}
           </div>
         </div>

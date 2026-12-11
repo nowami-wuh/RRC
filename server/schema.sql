@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS customers (
   phone VARCHAR(50) NOT NULL,
   avatar LONGTEXT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  password_length INT UNSIGNED NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -19,6 +20,7 @@ CREATE TABLE IF NOT EXISTS admins (
   full_name VARCHAR(150) NOT NULL,
   avatar LONGTEXT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  password_length INT UNSIGNED NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -97,6 +99,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   text LONGTEXT NULL,
   image LONGTEXT NULL,
   time_label VARCHAR(40) NOT NULL,
+  deleted_at TIMESTAMP NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

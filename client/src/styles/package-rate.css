@@ -401,9 +401,20 @@
     .top-tabs { padding: 16px 16px 0; }
     .top-tab-track { margin: 0 16px; }
     .tab-body { padding: 16px; }
-    .package-header-strip { flex-wrap: wrap; }
+    .package-header-strip { flex-wrap: nowrap; gap: 10px; }
+    .package-header-info { min-width: 0; }
+    .package-basic-title,
+    .package-price { white-space: nowrap; }
+    .package-price-block { max-width: 45%; }
     .addon-row { flex-wrap: wrap; }
     .availability-date-filter { align-items: flex-start; flex-direction: column; }
+    .inventory-availability-card .addon-card-header {
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding: 12px;
+        font-size: clamp(10px, 3vw, 14px);
+    }
+    .inventory-availability-card .addon-card-header > span { white-space: nowrap; }
 }
 @media (max-width: 480px) {
     .public-rates-header { padding: 10px; }

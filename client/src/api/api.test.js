@@ -3,11 +3,18 @@ import { afterEach, test } from 'node:test';
 import {
   clearApiCache,
   createRequest,
+  deleteChatMessage,
   fetchAdminInquiryProfiles,
   fetchEvents,
   fetchInventory,
+  fetchChatMessages,
+  fetchAdminInquiries,
+  fetchNotifications,
   fetchPackages,
   initiateCustomerPasswordChange,
+  markNotificationRead,
+  postChatMessage,
+  sendAdminInquiryReply,
   verifyCustomerPasswordChange,
 } from './api.js';
 
@@ -56,6 +63,63 @@ test('GET requests are deduplicated and reused across navigation', async () => {
   await fetchEvents();
 
   assert.equal(fetchCount, 1);
+});
+
+test('chat messages are reused across navigation and refreshed after sending', async () => {
+  mockLocalStorage();
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response(JSON.stringify({ messages: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  await fetchChatMessages('customer-1');
+  await fetchChatMessages('customer-1');
+  await postChatMessage({ text: 'Hello' });
+  await fetchChatMessages('customer-1');
+
+  assert.equal(fetchCount, 3);
+});
+
+test('admin inquiries are reused across navigation and refreshed after a reply', async () => {
+  mockLocalStorage();
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response(JSON.stringify({ messages: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  await fetchAdminInquiries();
+  await fetchAdminInquiries();
+  await sendAdminInquiryReply({ text: 'Reply' });
+  await fetchAdminInquiries();
+
+  assert.equal(fetchCount, 3);
+});
+
+test('notification reads are reused and invalidated after marking one read', async () => {
+  mockLocalStorage();
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response(JSON.stringify({ notifications: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  await fetchNotifications('customer-1');
+  await fetchNotifications('customer-1');
+  await markNotificationRead('notification-1');
+  await fetchNotifications('customer-1');
+
+  assert.equal(fetchCount, 3);
 });
 
 test('request mutations invalidate cached calendar data', async () => {
@@ -132,4 +196,23 @@ test('customer password changes use separate verification initiation and complet
   assert.match(calls[1].url, /\/user\/password\/change\/verify$/);
   assert.equal(calls[1].options.method, 'POST');
   assert.deepEqual(JSON.parse(calls[1].options.body), { code: '123456', newPassword: 'new-password' });
+});
+
+test('chat message deletion sends an authenticated DELETE request', async () => {
+  mockLocalStorage();
+  localStorage.setItem('rrc-auth-user', JSON.stringify({ token: 'test-token' }));
+  let call;
+  globalThis.fetch = async (url, options) => {
+    call = { url: String(url), options };
+    return new Response(JSON.stringify({ message: { id: 12, isDeleted: true } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  await deleteChatMessage(12);
+
+  assert.match(call.url, /\/chat\/messages\/12$/);
+  assert.equal(call.options.method, 'DELETE');
+  assert.equal(call.options.headers.get('Authorization'), 'Bearer test-token');
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { editAdminInquiryMessage, fetchAdminInquiries, fetchAdminInquiryProfiles, fetchAdminRequests, sendAdminInquiryReply, fetchUser, fetchUserPresenceStatuses, markConversationRead, deleteConversation, updateAdminRequest } from '../../api/api';
+import { deleteChatMessage, editAdminInquiryMessage, fetchAdminInquiries, fetchAdminInquiryProfiles, fetchAdminRequests, sendAdminInquiryReply, fetchUser, fetchUserPresenceStatuses, markConversationRead, deleteConversation, updateAdminRequest } from '../../api/api';
 import { formatTime12Hour } from '../../utils/dateTime';
 
 function getMessageDateHeader(createdAt, timeLabel) {
@@ -46,6 +46,7 @@ export default function AdminInquiries() {
   const [touchCurrentX, setTouchCurrentX] = useState(0);
   const [swipingMsgId, setSwipingMsgId] = useState(null);
   const [messageMenu, setMessageMenu] = useState(null);
+  const [messageActionError, setMessageActionError] = useState('');
   const [photoViewer, setPhotoViewer] = useState(null);
   const [photoZoom, setPhotoZoom] = useState(1);
   const [photoBaseScale, setPhotoBaseScale] = useState(1);
@@ -60,7 +61,7 @@ export default function AdminInquiries() {
     setSwipingMsgId(msgId);
     messageLongPressTimer.current = window.setTimeout(() => {
       const message = activeMessages.find((item) => (item.id || activeMessages.indexOf(item)) === msgId);
-      if (!message) return;
+      if (!message || message.isDeleted) return;
       setMessageMenu({ message, x: e.touches[0].clientX, y: e.touches[0].clientY });
       setTouchCurrentX(0);
     }, 550);
@@ -90,6 +91,7 @@ export default function AdminInquiries() {
 
   const handleMessageContextMenu = (event, message) => {
     event.preventDefault();
+    if (message.isDeleted) return;
     setMessageMenu({ message, x: event.clientX, y: event.clientY });
   };
 
@@ -623,6 +625,30 @@ export default function AdminInquiries() {
     } catch (_) {}
   };
 
+  const handleDeleteMessage = async (message) => {
+    if (!message?.id || !window.confirm('Delete this message? The original content will no longer be visible.')) return;
+    try {
+      const response = await deleteChatMessage(message.id);
+      setMessages((prev) => prev.map((item) => {
+        if (item.id === message.id) return response.message;
+        if (String(item.replyTo?.id) === String(message.id)) {
+          return {
+            ...item,
+            replyTo: { ...item.replyTo, text: 'This message is deleted', image: null, isDeleted: true },
+          };
+        }
+        return item;
+      }));
+      if (editingMessage?.id === message.id) cancelEditing();
+      if (replyingTo?.id === message.id) setReplyingTo(null);
+      setMessageActionError('');
+      setMessageMenu(null);
+    } catch (error) {
+      setMessageActionError(error.message || 'Unable to delete message.');
+      setMessageMenu(null);
+    }
+  };
+
   const handleReply = async () => {
     if (!reply.trim() || !activeConv) return;
     const timeLabel = formatTime12Hour(new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }));
@@ -714,7 +740,9 @@ export default function AdminInquiries() {
           {displayedConversations.map((conv) => {
             const isUnread = unreadConversationIds.has(conv.id) && conv.id !== activeConv;
             const lastMsg = conv.messages[conv.messages.length - 1];
-            const previewText = lastMsg ? (lastMsg.text || '📷 Photo') : 'No messages yet';
+            const previewText = lastMsg
+              ? (lastMsg.isDeleted ? 'This message is deleted' : lastMsg.text || '📷 Photo')
+              : 'No messages yet';
             const previewTime = lastMsg ? lastMsg.time : '';
 
             return (
@@ -816,6 +844,7 @@ export default function AdminInquiries() {
             </div>
 
             <div className="chat-messages" ref={chatMessagesRef}>
+              {messageActionError && <p className="message-action-error" role="alert">{messageActionError}</p>}
               {activeMessages.map((msg, index) => {
                 const isOutgoing = msg.senderRole === 'admin' || msg.type === 'sent';
                 const isReceiptImage = !isOutgoing && msg.image;
@@ -858,7 +887,7 @@ export default function AdminInquiries() {
                             : msg.senderName.substring(0, 2).toUpperCase()}
                         </div>
                       )}
-                      {isOutgoing && (
+                      {isOutgoing && !msg.isDeleted && (
                         <button
                           className="reply-trigger-btn"
                           title="Reply"
@@ -871,7 +900,7 @@ export default function AdminInquiries() {
                       )}
                       <div className={`bubble ${msg.image ? 'image-bubble' : ''}`}>
                         {/* Quoted Reply Box */}
-                        {msg.replyTo && (
+                        {!msg.isDeleted && msg.replyTo && (
                           <div
                             className="reply-quote-box"
                             onClick={() => msg.replyTo.id && scrollToMessage(msg.replyTo.id)}
@@ -883,7 +912,7 @@ export default function AdminInquiries() {
                             </div>
                           </div>
                         )}
-                        {msg.originalText && (
+                        {!msg.isDeleted && msg.originalText && (
                           <button
                             className="edited-indicator"
                             type="button"
@@ -892,11 +921,14 @@ export default function AdminInquiries() {
                             Edited
                           </button>
                         )}
-                        {expandedOriginalId === msg.id && msg.originalText && (
+                        {!msg.isDeleted && expandedOriginalId === msg.id && msg.originalText && (
                           <div className="original-message">{msg.originalText}</div>
                         )}
-                        {msg.text && <div>{msg.text}</div>}
-                        {msg.image && (
+                        {msg.isDeleted
+                          ? <div className="deleted-message-text">This message is deleted</div>
+                          : <>
+                            {msg.text && <div>{msg.text}</div>}
+                          {msg.image && (
                           <button
                             type="button"
                             className="photo-thumbnail"
@@ -905,18 +937,19 @@ export default function AdminInquiries() {
                           >
                             <img src={msg.image} alt="Attachment — click to enlarge" />
                           </button>
-                        )}
+                          )}
+                          </>}
                         <div className="bubble-meta">
                           <span className="bubble-time">{msg.time}</span>
                           {isOutgoing && <span className="read-tick">✓</span>}
                         </div>
                       </div>
-                      {isOutgoing && !msg.image && msg.id && (
+                      {isOutgoing && !msg.isDeleted && !msg.image && msg.id && (
                         <button className="edit-message-btn" type="button" onClick={() => startEditing(msg)} title="Edit message">
                           Edit
                         </button>
                       )}
-                      {!isOutgoing && (
+                      {!isOutgoing && !msg.isDeleted && (
                         <button
                           className="reply-trigger-btn"
                           title="Reply"
@@ -1075,12 +1108,17 @@ export default function AdminInquiries() {
         <div className="message-menu-overlay" onClick={() => setMessageMenu(null)}>
           <div
             className="message-menu"
-            style={{ top: Math.min(messageMenu.y, window.innerHeight - 120), left: Math.min(messageMenu.x, window.innerWidth - 150) }}
+            style={{ top: Math.min(messageMenu.y, window.innerHeight - 160), left: Math.min(messageMenu.x, window.innerWidth - 150) }}
             onClick={(e) => e.stopPropagation()}
           >
-            <button type="button" onClick={() => { setReplyingTo(messageMenu.message); setMessageMenu(null); }}>Reply</button>
-            {messageMenu.message.senderRole === 'admin' && !messageMenu.message.image && messageMenu.message.id && (
+            {!messageMenu.message.isDeleted && (
+              <button type="button" onClick={() => { setReplyingTo(messageMenu.message); setMessageMenu(null); }}>Reply</button>
+            )}
+            {messageMenu.message.senderRole === 'admin' && !messageMenu.message.isDeleted && !messageMenu.message.image && messageMenu.message.id && (
               <button type="button" onClick={() => { startEditing(messageMenu.message); setMessageMenu(null); }}>Edit</button>
+            )}
+            {messageMenu.message.senderRole === 'admin' && !messageMenu.message.isDeleted && messageMenu.message.id && (
+              <button type="button" onClick={() => handleDeleteMessage(messageMenu.message)}>Delete</button>
             )}
           </div>
         </div>

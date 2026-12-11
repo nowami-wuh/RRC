@@ -4,8 +4,9 @@ import { execute, query } from '../db.js';
 const router = express.Router();
 
 function formatMessage(row) {
+  const isDeleted = Boolean(row.deleted_at);
   let replyTo = null;
-  if (row.reply_to_json) {
+  if (!isDeleted && row.reply_to_json) {
     try { replyTo = JSON.parse(row.reply_to_json); } catch (_) {}
   }
   return {
@@ -14,15 +15,34 @@ function formatMessage(row) {
     senderRole: row.sender_role,
     senderName: row.sender_name,
     customerPublicId: row.customer_public_id,
-    text: row.text,
-    image: row.image,
-    originalText: row.original_text,
+    text: isDeleted ? null : row.text,
+    image: isDeleted ? null : row.image,
+    originalText: isDeleted ? null : row.original_text,
     editedAt: row.edited_at,
+    isDeleted,
     time: row.time_label,
     createdAt: row.created_at || new Date().toISOString(),
     isRead: Boolean(row.is_read),
     replyTo: replyTo,
   };
+}
+
+function formatMessages(rows) {
+  const deletedIds = new Set(rows
+    .filter((row) => row.deleted_at)
+    .map((row) => String(row.id)));
+  return rows.map((row) => {
+    const message = formatMessage(row);
+    if (message.replyTo?.id && deletedIds.has(String(message.replyTo.id))) {
+      message.replyTo = {
+        ...message.replyTo,
+        text: 'This message is deleted',
+        image: null,
+        isDeleted: true,
+      };
+    }
+    return message;
+  });
 }
 
 // GET /chat  or  /chat?userId=RRC-XXXXXX  — filter to that user's thread
@@ -33,7 +53,7 @@ router.get('/', (req, res) => {
     : 'SELECT * FROM chat_messages ORDER BY created_at ASC, id ASC';
   const params = userId ? [userId] : [];
   query(sql, params)
-    .then((rows) => { res.json({ messages: rows.map(formatMessage) }); })
+    .then((rows) => { res.json({ messages: formatMessages(rows) }); })
     .catch((error) => { res.status(500).json({ error: error.message || 'Unable to load chat messages' }); });
 });
 
@@ -45,7 +65,7 @@ router.get('/messages', (req, res) => {
     : 'SELECT * FROM chat_messages ORDER BY created_at ASC, id ASC';
   const params = userId ? [userId] : [];
   query(sql, params)
-    .then((rows) => { res.json({ messages: rows.map(formatMessage) }); })
+    .then((rows) => { res.json({ messages: formatMessages(rows) }); })
     .catch((error) => { res.status(500).json({ error: error.message || 'Unable to load chat messages' }); });
 });
 
@@ -74,6 +94,7 @@ router.post('/messages', (req, res) => {
           image: payload.image || null,
           originalText: null,
           editedAt: null,
+          isDeleted: false,
           time: timeLabel,
           createdAt: new Date().toISOString(),
           replyTo: payload.replyTo || null,
@@ -94,6 +115,7 @@ router.patch('/messages/:id', async (req, res) => {
     const rows = await query('SELECT * FROM chat_messages WHERE id = ? LIMIT 1', [messageId]);
     const message = rows[0];
     if (!message) return res.status(404).json({ error: 'Message not found.' });
+    if (message.deleted_at) return res.status(409).json({ error: 'Deleted messages cannot be edited.' });
 
     const ownsMessage = message.sender_role === 'admin'
       ? senderRole === 'admin'
@@ -110,6 +132,37 @@ router.patch('/messages/:id', async (req, res) => {
     res.json({ message: formatMessage(updatedRows[0]) });
   } catch (error) {
     res.status(500).json({ error: error.message || 'Unable to edit message.' });
+  }
+});
+
+router.delete('/messages/:id', async (req, res) => {
+  const messageId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(messageId) || messageId < 1) {
+    return res.status(400).json({ error: 'A valid message ID is required.' });
+  }
+
+  try {
+    const rows = await query('SELECT * FROM chat_messages WHERE id = ? LIMIT 1', [messageId]);
+    const message = rows[0];
+    if (!message) return res.status(404).json({ error: 'Message not found.' });
+
+    const ownsMessage = req.user?.role === 'admin'
+      ? message.sender_role === 'admin'
+      : req.user?.role === 'customer'
+        && message.sender_role === 'customer'
+        && message.customer_public_id === req.user.id;
+    if (!ownsMessage) return res.status(403).json({ error: 'You can only delete your own messages.' });
+
+    if (!message.deleted_at) {
+      await execute(
+        'UPDATE chat_messages SET text = NULL, image = NULL, original_text = NULL, reply_to_json = NULL, deleted_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL',
+        [messageId],
+      );
+    }
+    const deletedRows = await query('SELECT * FROM chat_messages WHERE id = ? LIMIT 1', [messageId]);
+    res.json({ message: formatMessage(deletedRows[0]) });
+  } catch (error) {
+    res.status(500).json({ error: error.message || 'Unable to delete message.' });
   }
 });
 

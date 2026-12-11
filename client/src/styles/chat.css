@@ -401,6 +401,11 @@
     line-height: 1;
 }
 
+.deleted-message-text {
+    color: #64748b;
+    font-style: italic;
+}
+
 /* Image bubble meta overlaid */
 .bubble.image-bubble .bubble-meta {
     position: absolute;

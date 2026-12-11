@@ -1658,13 +1658,22 @@ export default function AdminRequests() {
                   {isRentBooking && (
                     <p>
                       {selectedBooking.booking.eventDetails.deliveryMethod === 'delivery'
-                        ? `Delivery: ${selectedBooking.booking.eventDetails.venue || 'Address not provided'}`
+                        ? `Delivery: ${[
+                            selectedBooking.booking.eventDetails.address,
+                            selectedBooking.booking.eventDetails.venue,
+                          ].filter(Boolean).join(', ') || 'Address not provided'}`
                         : 'Fulfillment: Customer pickup'}
                     </p>
                   )}
-                  {!isRentBooking && <p>{selectedBooking ? `Venue: ${selectedBooking.booking.eventDetails.venue}` : '—'}</p>}
-                  {selectedBooking?.booking.eventDetails.address && (
-                    <p>Landmark / full address: {selectedBooking.booking.eventDetails.address}</p>
+                  {!isRentBooking && (
+                    <p>
+                      {selectedBooking
+                        ? `Venue: ${[
+                            selectedBooking.booking.eventDetails.address,
+                            selectedBooking.booking.eventDetails.venue,
+                          ].filter(Boolean).join(', ')}`
+                        : '—'}
+                    </p>
                   )}
                   {!isRentBooking && <p>{selectedBooking ? `Pax: ${selectedBooking.booking.eventDetails.pax}` : '—'}</p>}
                   {!isRentBooking && selectedBooking?.booking.packageSuggestion && (

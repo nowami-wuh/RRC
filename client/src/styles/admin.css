@@ -2098,6 +2098,17 @@ body {
     height: 100%;
 }
 
+.admin-inquiries-shell .deleted-message-text {
+    color: #64748b;
+    font-style: italic;
+}
+
+.admin-inquiries-shell .message-action-error {
+    color: #b91c1c;
+    font-size: 13px;
+    margin: 0 0 8px;
+}
+
 .chat-panel {
     flex: 1 1 0;
     display: flex;

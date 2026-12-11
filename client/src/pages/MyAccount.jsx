@@ -93,6 +93,9 @@ export default function MyAccount() {
   const fileInputRef = useRef(null);
 
   const isAdmin = typeof authUser?.id === 'string' && authUser.id.startsWith('ADMIN-');
+  const passwordMaskLength = Number.isSafeInteger(user?.passwordLength) && user.passwordLength > 0
+    ? user.passwordLength
+    : 6;
 
   useEffect(() => {
     if (!authUser?.id) {
@@ -228,7 +231,9 @@ export default function MyAccount() {
           return;
         }
         if (isAdmin) {
-          await changeUserPassword(authUser.id, currentPassword, fieldValue);
+          const updated = await changeUserPassword(authUser.id, currentPassword, fieldValue);
+          setUser((current) => ({ ...current, ...updated.user }));
+          setAuthUser({ ...authUser, ...updated.user });
           showMsg('Password updated successfully.');
           closeModal();
         } else if (!passwordCodeSent) {
@@ -242,7 +247,9 @@ export default function MyAccount() {
             showMsg('Enter the 6-digit verification code.', 'error');
             return;
           }
-          await verifyCustomerPasswordChange(passwordCode.trim(), fieldValue);
+          const updated = await verifyCustomerPasswordChange(passwordCode.trim(), fieldValue);
+          setUser((current) => ({ ...current, ...updated.user }));
+          setAuthUser({ ...authUser, ...updated.user });
           showMsg('Password updated successfully.');
           closeModal();
         }
@@ -418,7 +425,11 @@ export default function MyAccount() {
               <div className="info-row">
                 <div className="info-left">
                   <span className="info-label">Password</span>
-                  <span className="info-value pw-dots"><span className="dot" /><span className="dot" /><span className="dot" /><span className="dot" /><span className="dot" /><span className="dot" /></span>
+                  <span className="info-value pw-dots">
+                    {Array.from({ length: passwordMaskLength }, (_, index) => (
+                      <span key={index} className="dot" />
+                    ))}
+                  </span>
                 </div>
                 <button className="pill-btn" onClick={() => {
                   setEditField('password');

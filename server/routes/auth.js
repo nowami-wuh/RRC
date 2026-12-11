@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { sendVerificationEmail, sendSignupConfirmationEmail } from '../mailer.js';
 import { execute, query } from '../db.js';
 import { createSession } from '../authMiddleware.js';
-import { hashPassword, verifyPassword } from '../passwords.js';
+import { getPasswordLength, hashPassword, verifyPassword } from '../passwords.js';
 
 const router = express.Router();
 
@@ -64,6 +64,7 @@ function buildCustomerUser(row) {
     email: row.email,
     phone: row.phone,
     avatar: row.avatar || null,
+    passwordLength: row.password_length == null ? null : Number(row.password_length),
     role: 'customer',
   };
 }
@@ -76,6 +77,7 @@ function buildAdminUser(row) {
     emailVerified: Number(row.email_verified) === 1,
     fullName: row.full_name,
     avatar: row.avatar || null,
+    passwordLength: row.password_length == null ? null : Number(row.password_length),
     role: 'admin',
   };
 }
@@ -100,42 +102,30 @@ function isValidUsername(username) {
     && /^[a-zA-Z0-9_-]+$/.test(username);
 }
 
-async function isUsernameTaken(username, options = { includePending: true }) {
-  const includePending = options.includePending ?? true;
-
-  const queries = [
+async function isUsernameTaken(username) {
+  const [customerRows, adminRows] = await Promise.all([
     query('SELECT 1 FROM customers WHERE username = ? LIMIT 1', [username]),
     query('SELECT 1 FROM admins WHERE username = ? LIMIT 1', [username]),
-  ];
-
-  if (includePending) {
-    queries.push(options.excludePendingEmail
-      ? query(
-        'SELECT 1 FROM pending_registrations WHERE username = ? AND LOWER(email) <> ? LIMIT 1',
-        [username, String(options.excludePendingEmail).trim().toLowerCase()],
-      )
-      : query('SELECT 1 FROM pending_registrations WHERE username = ? LIMIT 1', [username]));
-  }
-
-  const [customerRows, adminRows, pendingRows] = await Promise.all(queries);
-  return customerRows.length > 0 || adminRows.length > 0 || (includePending && pendingRows.length > 0);
+  ]);
+  return customerRows.length > 0 || adminRows.length > 0;
 }
 
-async function isEmailTaken(email, options = { includePending: true }) {
-  const includePending = options.includePending ?? true;
+function usernameTakenResponse(res) {
+  return res.status(409).json({
+    error: 'Username is already taken.',
+    code: 'USERNAME_TAKEN',
+    field: 'signupUsername',
+  });
+}
+
+async function isEmailTaken(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
 
-  const queries = [
+  const [customerRows, adminRows] = await Promise.all([
     query('SELECT 1 FROM customers WHERE LOWER(email) = ? LIMIT 1', [normalizedEmail]),
     query('SELECT 1 FROM admins WHERE LOWER(email) = ? LIMIT 1', [normalizedEmail]),
-  ];
-
-  if (includePending) {
-    queries.push(query('SELECT 1 FROM pending_registrations WHERE LOWER(email) = ? LIMIT 1', [normalizedEmail]));
-  }
-
-  const [customerRows, adminRows, pendingRows] = await Promise.all(queries);
-  return customerRows.length > 0 || adminRows.length > 0 || (includePending && pendingRows.length > 0);
+  ]);
+  return customerRows.length > 0 || adminRows.length > 0;
 }
 
 async function emailTakenResponse(email, res) {
@@ -154,7 +144,7 @@ async function emailTakenResponse(email, res) {
 }
 
 async function respondToDuplicateEmail(error, email, res) {
-  if (error.code !== 'ER_DUP_ENTRY' || !(await isEmailTaken(email, { includePending: false }))) {
+  if (error.code !== 'ER_DUP_ENTRY' || !(await isEmailTaken(email))) {
     return false;
   }
 
@@ -166,12 +156,12 @@ function shouldBypassEmailVerification() {
   return String(process.env.SKIP_EMAIL_VERIFICATION).toLowerCase() === 'true';
 }
 
-async function createCustomerAccount({ username, email, phone, passwordHash, avatar = null }) {
+async function createCustomerAccount({ username, email, phone, passwordHash, passwordLength = null, avatar = null }) {
   const publicId = `RRC-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 10)}`;
 
   await execute(
-    'INSERT INTO customers (public_id, username, email, phone, avatar, password_hash) VALUES (?, ?, ?, ?, ?, ?)',
-    [publicId, username, email, phone, avatar, passwordHash],
+    'INSERT INTO customers (public_id, username, email, phone, avatar, password_hash, password_length) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [publicId, username, email, phone, avatar, passwordHash, passwordLength],
   );
 
   return {
@@ -179,6 +169,7 @@ async function createCustomerAccount({ username, email, phone, passwordHash, ava
     username,
     email,
     phone,
+    passwordLength,
     role: 'customer',
   };
 }
@@ -231,6 +222,13 @@ router.post('/login', async (req, res) => {
   const valid = await verifyPassword(password, user.password_hash);
   if (!valid) {
     return res.status(401).json({ error: 'Invalid credentials' });
+  }
+
+  const passwordLength = getPasswordLength(password);
+  const table = role === 'admin' ? 'admins' : 'customers';
+  if (Number(user.password_length) !== passwordLength) {
+    await execute(`UPDATE ${table} SET password_length = ? WHERE id = ?`, [passwordLength, user.id]);
+    user.password_length = passwordLength;
   }
 
   const profile = role === 'admin' ? buildAdminUser(user) : buildCustomerUser(user);
@@ -290,6 +288,7 @@ router.post('/google', async (req, res) => {
       phone: contact,
       avatar: identity.avatar,
       passwordHash,
+      passwordLength: null,
     });
     const profile = { ...user, avatar: identity.avatar || null };
     return res.status(201).json({ user: profile, token: createSession(profile) });
@@ -354,7 +353,13 @@ router.post('/signup', async (req, res) => {
 
   try {
     const passwordHash = await hashPassword(password);
-    const newUser = await createCustomerAccount({ username, email, phone: contact, passwordHash });
+    const newUser = await createCustomerAccount({
+      username,
+      email,
+      phone: contact,
+      passwordHash,
+      passwordLength: getPasswordLength(password),
+    });
     return res.status(201).json({ user: newUser, token: createSession(newUser) });
   } catch (error) {
     if (await respondToDuplicateEmail(error, email, res)) return;
@@ -404,28 +409,27 @@ router.post('/signup-initiate', async (req, res) => {
   try {
     const bypassVerification = shouldBypassEmailVerification();
 
-    const emailTaken = await isEmailTaken(email, { includePending: false });
+    const emailTaken = await isEmailTaken(email);
     if (emailTaken) {
       return emailTakenResponse(email, res);
     }
 
-    const usernameTaken = await isUsernameTaken(username, {
-      includePending: !bypassVerification,
-      excludePendingEmail: email,
-    });
+    const usernameTaken = await isUsernameTaken(username);
     if (usernameTaken) {
-      return res.status(409).json({
-        error: 'Username is already taken.',
-        code: 'USERNAME_TAKEN',
-        field: 'signupUsername',
-      });
+      return usernameTakenResponse(res);
     }
 
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     const passwordHash = await hashPassword(password);
 
     if (bypassVerification) {
-      const newUser = await createCustomerAccount({ username, email, phone: contact, passwordHash });
+      const newUser = await createCustomerAccount({
+        username,
+        email,
+        phone: contact,
+        passwordHash,
+        passwordLength: getPasswordLength(password),
+      });
       await execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
       queueSignupConfirmationEmail(email, username);
 
@@ -439,8 +443,8 @@ router.post('/signup-initiate', async (req, res) => {
     }
 
     await execute(
-      'INSERT INTO pending_registrations (email, username, phone, password_hash, code) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE username = ?, phone = ?, password_hash = ?, code = ?',
-      [email, username, contact, passwordHash, code, username, contact, passwordHash, code]
+      'INSERT INTO pending_registrations (email, username, phone, password_hash, password_length, code) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE username = ?, phone = ?, password_hash = ?, password_length = ?, code = ?',
+      [email, username, contact, passwordHash, getPasswordLength(password), code, username, contact, passwordHash, getPasswordLength(password), code]
     );
 
     try {
@@ -499,13 +503,14 @@ router.post('/signup-resend', async (req, res) => {
 router.post('/signup-verify', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const code = String(req.body.code || '').trim();
+  let pendingUsername;
 
   if (!email || !code) {
     return res.status(400).json({ error: 'Email and verification code are required.' });
   }
 
   try {
-    if (await isEmailTaken(email, { includePending: false })) {
+    if (await isEmailTaken(email)) {
       await execute('DELETE FROM pending_registrations WHERE LOWER(email) = ?', [email]);
       return emailTakenResponse(email, res);
     }
@@ -517,10 +522,15 @@ router.post('/signup-verify', async (req, res) => {
       return res.status(400).json({ error: 'Invalid or expired verification code.' });
     }
 
+    pendingUsername = reg.username;
+    if (await isUsernameTaken(pendingUsername)) {
+      return usernameTakenResponse(res);
+    }
+
     const publicId = `RRC-${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 10)}`;
     await execute(
-      'INSERT INTO customers (public_id, username, email, phone, password_hash) VALUES (?, ?, ?, ?, ?)',
-      [publicId, reg.username, reg.email, reg.phone, reg.password_hash]
+      'INSERT INTO customers (public_id, username, email, phone, password_hash, password_length) VALUES (?, ?, ?, ?, ?, ?)',
+      [publicId, reg.username, reg.email, reg.phone, reg.password_hash, reg.password_length]
     );
 
     await execute('DELETE FROM pending_registrations WHERE email = ?', [email]);
@@ -530,6 +540,7 @@ router.post('/signup-verify', async (req, res) => {
       username: reg.username,
       email: reg.email,
       phone: reg.phone,
+      passwordLength: reg.password_length == null ? null : Number(reg.password_length),
       role: 'customer',
     };
 
@@ -537,6 +548,9 @@ router.post('/signup-verify', async (req, res) => {
     return res.status(201).json({ user: newUser, token: createSession(newUser) });
   } catch (error) {
     if (await respondToDuplicateEmail(error, email, res)) return;
+    if (error.code === 'ER_DUP_ENTRY' && pendingUsername && await isUsernameTaken(pendingUsername)) {
+      return usernameTakenResponse(res);
+    }
     console.error('Signup Verify Error:', error);
     return res.status(500).json({ error: error.message || 'Internal server error' });
   }
@@ -603,7 +617,10 @@ router.post('/reset-verify', async (req, res) => {
     }
 
     const passwordHash = await hashPassword(password);
-    await execute('UPDATE customers SET password_hash = ? WHERE email = ?', [passwordHash, email]);
+    await execute(
+      'UPDATE customers SET password_hash = ?, password_length = ? WHERE email = ?',
+      [passwordHash, getPasswordLength(password), email],
+    );
 
     await execute('DELETE FROM password_resets WHERE email = ?', [email]);
 
@@ -668,7 +685,10 @@ router.post('/google-reset-password', async (req, res) => {
     }
 
     const passwordHash = await hashPassword(password);
-    await execute('UPDATE customers SET password_hash = ? WHERE email = ?', [passwordHash, identity.email]);
+    await execute(
+      'UPDATE customers SET password_hash = ?, password_length = ? WHERE email = ?',
+      [passwordHash, getPasswordLength(password), identity.email],
+    );
     await execute('DELETE FROM password_resets WHERE email = ?', [identity.email]);
 
     return res.json({ success: true, message: 'Password has been reset successfully.' });

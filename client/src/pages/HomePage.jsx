@@ -168,7 +168,7 @@ export default function HomePage() {
 
   return (
     <>
-      <header className="page-header">
+      <header className="page-header home-calendar-header">
         <h1 className="page-title">EVENTS CALENDAR</h1>
         <div className="header-legend">
           <span className="legend-item">

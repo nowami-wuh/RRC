@@ -12,6 +12,7 @@ const requestCacheTags = [
   'adminInventory',
   'adminPackages',
   'adminSummary',
+  'notifications',
 ];
 
 async function request(path, options = {}) {
@@ -243,22 +244,25 @@ export function submitDownpaymentReceipt(requestCode, customerId, image) {
   return mutate(`/requests/${encodeURIComponent(requestCode)}/downpayment-receipt`, {
     method: 'POST',
     body: JSON.stringify({ customerId, image }),
-  }, ['customerRequests', 'adminRequests', 'adminSummary']);
+  }, ['customerRequests', 'adminRequests', 'adminSummary', 'notifications']);
 }
 
 export function fetchNotifications(customerId) {
-  return request(`/requests/notifications?customerId=${encodeURIComponent(customerId)}`);
+  return request(`/requests/notifications?customerId=${encodeURIComponent(customerId)}`, {
+    cacheTtlMs: 10000,
+    cacheTags: ['notifications'],
+  });
 }
 
 export function markNotificationRead(id) {
-  return request(`/requests/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
+  return mutate(`/requests/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }, ['notifications']);
 }
 
 export function markAllNotificationsRead(customerId) {
-  return request('/requests/notifications/read-all', {
+  return mutate('/requests/notifications/read-all', {
     method: 'PATCH',
     body: JSON.stringify({ customerId }),
-  });
+  }, ['notifications']);
 }
 
 
@@ -361,34 +365,43 @@ export function verifyCustomerPasswordChange(code, newPassword) {
 }
 
 export function fetchChatMessages(userId) {
-  return request(userId ? `/chat/messages?userId=${encodeURIComponent(userId)}` : '/chat/messages');
+  return request(userId ? `/chat/messages?userId=${encodeURIComponent(userId)}` : '/chat/messages', {
+    cacheTtlMs: 5000,
+    cacheTags: ['chatMessages'],
+  });
 }
 
 export function markConversationRead(customerId) {
-  return request('/admin/inquiries/read', {
+  return mutate('/admin/inquiries/read', {
     method: 'PATCH',
     body: JSON.stringify({ customerId }),
-  });
+  }, ['adminInquiries']);
 }
 
 export function deleteConversation(customerId) {
-  return request(`/admin/inquiries/${encodeURIComponent(customerId)}`, {
+  return mutate(`/admin/inquiries/${encodeURIComponent(customerId)}`, {
     method: 'DELETE',
-  });
+  }, ['adminInquiries', 'chatMessages']);
 }
 
 export function postChatMessage(message) {
-  return request('/chat/messages', {
+  return mutate('/chat/messages', {
     method: 'POST',
     body: JSON.stringify(message),
-  });
+  }, ['chatMessages', 'adminInquiries']);
 }
 
 export function editChatMessage(id, payload) {
-  return request(`/chat/messages/${encodeURIComponent(id)}`, {
+  return mutate(`/chat/messages/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
-  });
+  }, ['chatMessages', 'adminInquiries']);
+}
+
+export function deleteChatMessage(id) {
+  return mutate(`/chat/messages/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  }, ['chatMessages', 'adminInquiries']);
 }
 
 export function fetchAdminSummary() {
@@ -444,7 +457,10 @@ export function updateAdminRequestStatus(requestCode, status) {
 }
 
 export function fetchAdminInquiries() {
-  return request('/admin/inquiries');
+  return request('/admin/inquiries', {
+    cacheTtlMs: 5000,
+    cacheTags: ['adminInquiries'],
+  });
 }
 
 export function fetchAdminInquiryProfiles(customerIds) {
@@ -464,10 +480,10 @@ export function fetchAdminInquiryProfiles(customerIds) {
 }
 
 export function sendAdminInquiryReply(message) {
-  return request('/admin/inquiries', {
+  return mutate('/admin/inquiries', {
     method: 'POST',
     body: JSON.stringify(message),
-  });
+  }, ['adminInquiries', 'chatMessages']);
 }
 
 export function editAdminInquiryMessage(id, payload) {

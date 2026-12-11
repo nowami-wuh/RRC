@@ -508,10 +508,16 @@ router.patch('/requests/:requestCode', async (req, res) => {
 router.get('/inquiries', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM chat_messages ORDER BY created_at ASC, id ASC');
+    const deletedIds = new Set(rows
+      .filter((row) => row.deleted_at)
+      .map((row) => String(row.id)));
     res.json({ messages: rows.map((row) => {
       let replyTo = null;
       if (row.reply_to_json) {
         try { replyTo = JSON.parse(row.reply_to_json); } catch (_) {}
+      }
+      if (replyTo?.id && deletedIds.has(String(replyTo.id))) {
+        replyTo = { ...replyTo, text: 'This message is deleted', image: null, isDeleted: true };
       }
       return {
         id: row.id,
@@ -523,6 +529,7 @@ router.get('/inquiries', async (req, res) => {
         image: row.image,
         originalText: row.original_text,
         editedAt: row.edited_at,
+        isDeleted: Boolean(row.deleted_at),
         time: row.time_label,
         createdAt: row.created_at || new Date().toISOString(),
         isRead: Boolean(row.is_read),
