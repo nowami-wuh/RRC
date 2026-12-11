@@ -522,12 +522,16 @@
     min-height: 64px;
     padding: 10px 14px;
     gap: 12px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .landing-brand {
     gap: 8px;
-    font-size: 13px;
+    flex: 0 0 auto;
+  }
+
+  .landing-brand span {
+    display: none;
   }
 
   .landing-brand img {
@@ -536,11 +540,11 @@
   }
 
   .landing-nav {
-    width: 100%;
     gap: 10px;
     font-size: 12px;
     flex-wrap: nowrap;
     justify-content: flex-end;
+    margin-left: auto;
   }
 
   .landing-nav > a:nth-child(2) {
@@ -604,6 +608,11 @@
 
 @media (max-width: 420px) {
   .landing-header {
-    row-gap: 8px;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .landing-nav {
+    gap: 8px;
   }
 }

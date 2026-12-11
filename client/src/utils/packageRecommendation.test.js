@@ -42,6 +42,7 @@ test('formats package pax limits from each supported note format', () => {
   assert.equal(getPackagePaxLabel('for indoor/outdoor with 100-250 pax'), '100–250 guests');
   assert.equal(getPackagePaxLabel('with 250 above pax at uniform venue'), '250+ guests');
   assert.equal(getPackagePaxLabel('for events up to 500 pax'), 'Up to 500 guests');
+  assert.equal(getPackagePaxLabel('PAX: 100-250 pax'), '100–250 guests');
   assert.equal(getPackagePaxLabel('staff and driver included'), '');
 });
 
@@ -54,4 +55,14 @@ test('limits package choices to capacities that fit the entered guest count', ()
     getPackagesForGuestCount(packages, '').map((pkg) => pkg.name),
     ['Package C', 'Package A', 'Package B'],
   );
+});
+
+test('uses package PAX details for guest-count recommendations', () => {
+  const packagesWithPaxDetails = [
+    { name: 'Package A', note: 'PAX: less than 100 pax' },
+    { name: 'Package B', note: 'PAX: 100-250 pax\nfor indoor events with less than 100 pax' },
+  ];
+
+  assert.equal(recommendPackage(packagesWithPaxDetails, '150').pkg.name, 'Package B');
+  assert.equal(getPackagePaxLabel(packagesWithPaxDetails[1].note), '100–250 guests');
 });

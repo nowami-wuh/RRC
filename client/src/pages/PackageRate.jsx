@@ -211,12 +211,12 @@ export default function PackageRate() {
                           </div>
                         ))}
 
-                        {pkg.note && (
+                        {pkg.note && pkg.note.split('\n').filter(Boolean).some((line) => !/^PAX\s*:/i.test(line)) && (
                           <div className="notes-block">
                             <span className="notes-label">Notes:</span>
                             <div className="notes-box">
                               <ul>
-                                {pkg.note.split('\n').filter(Boolean).map((n, ni) => (
+                                {pkg.note.split('\n').filter(Boolean).filter((line) => !/^PAX\s*:/i.test(line)).map((n, ni) => (
                                   <li key={ni}>{n}</li>
                                 ))}
                               </ul>

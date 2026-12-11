@@ -46,7 +46,7 @@ export default function LandingPage() {
   return (
     <div className="public-landing">
       <header className="landing-header">
-        <Link to="/" className="landing-brand">
+        <Link to="/" className="landing-brand" aria-label="RRC Lights & Sounds home">
           <img src="/rrc-logo.jpg" alt="" />
           <span>RRC Lights &amp; Sounds</span>
         </Link>

@@ -15,6 +15,26 @@ function peso(n) {
   });
 }
 
+function getPackagePax(note) {
+  const text = String(note || '');
+  const explicit = text.match(/^PAX:\s*(.*?)\s*$/im);
+  const existing = text.match(/(?:less than\s+\d+|\d+\s*[-–]\s*\d+|\d+\s+above|up to\s+\d+)\s+pax/i);
+  const value = explicit ? explicit[1] : existing?.[0];
+  return value ? value.replace(/\s*pax$/i, '').trim() : '';
+}
+
+function getPackageNotes(note) {
+  return String(note || '').replace(/^PAX:.*(?:\r?\n|$)/gim, '').trim();
+}
+
+function formatPackageNote(pax, notes) {
+  const lines = [];
+  const capacity = pax.trim().replace(/\s*pax$/i, '').trim();
+  if (capacity) lines.push(`PAX: ${capacity} pax`);
+  if (notes.trim()) lines.push(notes.trim());
+  return lines.join('\n');
+}
+
 function useToast() {
   const [toast, setToast] = useState({ show: false, msg: '', isError: false });
   const timerRef = useRef(null);
@@ -66,7 +86,7 @@ export default function AdminPackages() {
   const [collapsed, setCollapsed] = useState(new Set());
 
   // ── Edit Package Header modal ──
-  const HEADER_EMPTY = { show: false, pkgId: null, label: '', title: '', occasion: '', notes: '', imageUrl: '', price: '', promo: '', err: '' };
+  const HEADER_EMPTY = { show: false, pkgId: null, name: '', title: '', occasion: '', pax: '', notes: '', imageUrl: '', price: '', promo: '', err: '' };
   const [headerModal, setHeaderModal] = useState(HEADER_EMPTY);
 
   // ── Add/Edit Equipment modal (inside a package) ──
@@ -138,10 +158,11 @@ export default function AdminPackages() {
     setHeaderModal({
       show: true,
       pkgId: pkg.id,
-      label: pkg.name,
+      name: pkg.name || '',
       title: pkg.subtitle || '',
       occasion: pkg.occasion || '',
-      notes: pkg.note || '',
+      pax: getPackagePax(pkg.note),
+      notes: getPackageNotes(pkg.note),
       imageUrl: pkg.imageUrl || '',
       price: pkg.price != null ? String(pkg.price) : '',
       promo: pkg.promo != null ? String(pkg.promo) : '',
@@ -150,8 +171,19 @@ export default function AdminPackages() {
   }
 
   async function saveHeader() {
-    const { pkgId, title, occasion, notes, imageUrl, price, promo } = headerModal;
+    const { pkgId, name, title, occasion, pax, notes, imageUrl, price, promo } = headerModal;
+    if (!name.trim()) { setHeaderModal((p) => ({ ...p, err: 'Package name is required.' })); return; }
     if (!title.trim()) { setHeaderModal((p) => ({ ...p, err: 'Title is required.' })); return; }
+    const capacity = pax.trim().replace(/\s*pax$/i, '').trim();
+    if (capacity && !/^(?:less than\s+\d+|\d+\s*[-–]\s*\d+|\d+\s+above|up to\s+\d+)$/i.test(capacity)) {
+      setHeaderModal((p) => ({ ...p, err: 'Enter PAX as “less than 100”, “100-250”, “250 above”, or “up to 500”.' }));
+      return;
+    }
+    const range = capacity.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    if (range && Number(range[2]) < Number(range[1])) {
+      setHeaderModal((p) => ({ ...p, err: 'The maximum PAX must be greater than or equal to the minimum.' }));
+      return;
+    }
     if (imageUrl.trim() && !/^https:\/\/\S+$/i.test(imageUrl.trim())) {
       setHeaderModal((p) => ({ ...p, err: 'Use a valid HTTPS image URL.' }));
       return;
@@ -161,18 +193,28 @@ export default function AdminPackages() {
     setSaving(true);
     try {
       const pkg = allPackages.find((p) => p.id === pkgId);
-      await updateAdminPackage(pkgId, {
+      const payload = {
+        name: name.trim(),
         subtitle: title.trim(),
         occasion: occasion.trim(),
-        note: notes.trim(),
+        note: formatPackageNote(pax, notes),
         imageUrl: imageUrl.trim(),
         price: priceNum,
         promo: promo ? parseFloat(promo) : 0,
-        groups: pkg?.groups || [],
-      });
+        groups: pkg?.groups || [{ category: 'SOUNDS', items: [] }],
+      };
+      if (pkgId) {
+        await updateAdminPackage(pkgId, payload);
+      } else {
+        await createAdminPackage({
+          section: SECTION_COSUPPLIER,
+          color: 'blue',
+          ...payload,
+        });
+      }
       await load();
       setHeaderModal(HEADER_EMPTY);
-      showToast(`"${title.trim()}" updated.`);
+      showToast(pkgId ? `"${title.trim()}" updated.` : `"${name.trim()}" created.`);
     } catch (e) {
       setHeaderModal((p) => ({ ...p, err: e.message || 'Failed to save.' }));
     } finally {
@@ -294,27 +336,12 @@ export default function AdminPackages() {
   // ════════════════════════════════════════════
   // ADD PACKAGE
   // ════════════════════════════════════════════
-  async function addPackage() {
-    setSaving(true);
-    try {
-      await createAdminPackage({
-        section: SECTION_COSUPPLIER,
-        name: `PACKAGE ${String.fromCharCode(65 + mainPackages.length)}`,
-        subtitle: 'New Package',
-        occasion: 'General Occasion',
-        note: 'Package notes.',
-        price: 5000,
-        promo: 0,
-        color: 'blue',
-        groups: [{ category: 'SOUNDS', items: [] }],
-      });
-      await load();
-      showToast('New package created. Click Edit to fill in the details.');
-    } catch (e) {
-      showToast(e.message || 'Failed to add package.', true);
-    } finally {
-      setSaving(false);
-    }
+  function addPackage() {
+    setHeaderModal({
+      ...HEADER_EMPTY,
+      show: true,
+      name: `PACKAGE ${String.fromCharCode(65 + mainPackages.length)}`,
+    });
   }
 
   // ════════════════════════════════════════════
@@ -711,10 +738,17 @@ export default function AdminPackages() {
       <Overlay active={headerModal.show} onClose={() => setHeaderModal(HEADER_EMPTY)}>
         <div className="apm-modal">
           <div className="apm-modal-hd">
-            <span className="apm-modal-title">Edit Package Details</span>
+            <span className="apm-modal-title">{headerModal.pkgId ? 'Edit Package Details' : 'Create Package'}</span>
             <button className="apm-modal-x" onClick={() => setHeaderModal(HEADER_EMPTY)}>&times;</button>
           </div>
           <div className="apm-modal-bd">
+            <label className="m-label">Package Name</label>
+            <input
+              className="m-input"
+              value={headerModal.name}
+              onChange={(e) => setHeaderModal((p) => ({ ...p, name: e.target.value }))}
+              placeholder="e.g. PACKAGE A"
+            />
             <label className="m-label">Package Title</label>
             <input
               className="m-input"
@@ -729,6 +763,14 @@ export default function AdminPackages() {
               onChange={(e) => setHeaderModal((p) => ({ ...p, occasion: e.target.value }))}
               placeholder="e.g. for Wedding Ceremony Only"
             />
+            <label className="m-label" style={{ marginTop: 14 }}>Guest Capacity (PAX)</label>
+            <input
+              className="m-input"
+              value={headerModal.pax}
+              onChange={(e) => setHeaderModal((p) => ({ ...p, pax: e.target.value }))}
+              placeholder="e.g. less than 100, 100-250, 250 above"
+            />
+            <small>Shown on the public package pages and used for guest-count recommendations.</small>
             <label className="m-label" style={{ marginTop: 14 }}>Notes</label>
             <textarea
               className="m-input apm-textarea"
@@ -766,7 +808,9 @@ export default function AdminPackages() {
             {headerModal.err && <p className="m-error">{headerModal.err}</p>}
             <div className="m-actions">
               <button className="m-btn-cancel" onClick={() => setHeaderModal(HEADER_EMPTY)}>Cancel</button>
-              <button className="m-btn-save" onClick={saveHeader} disabled={saving}>Save</button>
+              <button className="m-btn-save" onClick={saveHeader} disabled={saving}>
+                {headerModal.pkgId ? 'Save' : 'Create Package'}
+              </button>
             </div>
           </div>
         </div>
